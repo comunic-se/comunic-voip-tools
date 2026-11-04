@@ -362,6 +362,256 @@ pub fn detect() -> AlgResult {
     }
 }
 
+// ───────────────────────────────────────── modo heurístico (PABX do cliente)
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HeuristicTest {
+    pub transport: &'static str,
+    pub ok: bool,
+    pub rtt_ms: Option<f64>,
+    /// "200 OK", "401 Unauthorized"…
+    pub status: Option<String>,
+    pub agent: Option<String>,
+    pub sent_via: Option<String>,
+    pub recv_via: Option<String>,
+    pub sent_call_id: Option<String>,
+    pub recv_call_id: Option<String>,
+    /// IP:porta que o PABX viu (Via received/rport).
+    pub seen_from: Option<String>,
+    pub via_rewritten: bool,
+    pub call_id_rewritten: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HeuristicResult {
+    pub target: String,
+    pub local: Option<String>,
+    pub public: Option<String>,
+    /// Há NAT entre o computador e o PABX? (`None` = PABX não informou)
+    pub nat: Option<bool>,
+    pub alg_detected: Option<bool>,
+    pub status: &'static str,
+    pub tests: Vec<HeuristicTest>,
+    pub finding: Finding,
+}
+
+/// Endereço do Via, sem os parâmetros: "SIP/2.0/UDP 10.0.0.5:5062".
+fn via_sent_by(via: &str) -> String {
+    via.split(';').next().unwrap_or("").split(',').next().unwrap_or("").trim().to_string()
+}
+
+fn via_param<'a>(via: &'a str, k: &str) -> Option<&'a str> {
+    via.split(';')
+        .skip(1)
+        .filter_map(|x| x.split_once('='))
+        .find(|(a, _)| a.trim() == k)
+        .map(|(_, v)| v.trim())
+}
+
+fn read_reply_tcp(s: &mut TcpStream, end: Instant) -> Option<SipMessage> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    while Instant::now() < end {
+        let _ = s.set_read_timeout(Some(
+            end.saturating_duration_since(Instant::now()).max(Duration::from_millis(20)),
+        ));
+        let n = match s.read(&mut chunk) {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => n,
+        };
+        buf.extend_from_slice(&chunk[..n]);
+        while let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let m = SipMessage::parse(&String::from_utf8_lossy(&buf[..pos + 4]));
+            let clen: usize = m.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+            buf.drain(..(pos + 4 + clen).min(buf.len()));
+            if m.status_code().unwrap_or(0) >= 200 {
+                return Some(m);
+            }
+        }
+    }
+    None
+}
+
+fn heuristic_one(
+    ip: IpAddr,
+    host: &str,
+    port: u16,
+    transport: &'static str,
+    timeout: Duration,
+) -> HeuristicTest {
+    let mut t = HeuristicTest {
+        transport,
+        ok: false,
+        rtt_ms: None,
+        status: None,
+        agent: None,
+        sent_via: None,
+        recv_via: None,
+        sent_call_id: None,
+        recv_call_id: None,
+        seen_from: None,
+        via_rewritten: false,
+        call_id_rewritten: false,
+        error: None,
+    };
+    let t0 = Instant::now();
+    let r: std::io::Result<(String, Option<SipMessage>)> = (|| {
+        if transport == "UDP" {
+            let s = UdpSocket::bind(if ip.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
+            s.connect((ip, port))?;
+            let req = super::sip::options_request(host, port, s.local_addr()?, "UDP");
+            let mut buf = [0u8; 65535];
+            for attempt in 1..=3u32 {
+                s.send(req.as_bytes())?;
+                let end = t0 + timeout * attempt / 3;
+                while Instant::now() < end {
+                    s.set_read_timeout(Some(
+                        end.saturating_duration_since(Instant::now()).max(Duration::from_millis(20)),
+                    ))?;
+                    match s.recv(&mut buf) {
+                        Ok(n) => {
+                            let m = SipMessage::parse(&String::from_utf8_lossy(&buf[..n]));
+                            if m.status_code().unwrap_or(0) >= 200 {
+                                return Ok((req, Some(m)));
+                            }
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                            return Err(e);
+                        }
+                        Err(_) => break,
+                    }
+                }
+            }
+            Ok((req, None))
+        } else {
+            let mut s = TcpStream::connect_timeout(&SocketAddr::new(ip, port), timeout)?;
+            let req = super::sip::options_request(host, port, s.local_addr()?, "TCP");
+            s.write_all(req.as_bytes())?;
+            let m = read_reply_tcp(&mut s, t0 + timeout);
+            Ok((req, m))
+        }
+    })();
+    let (req, resp) = match r {
+        Ok(x) => x,
+        Err(e) => {
+            t.error = Some(format!("falha de conexão: {e}"));
+            return t;
+        }
+    };
+    let sent = SipMessage::parse(&req);
+    t.sent_via = sent.get("via").map(via_sent_by);
+    t.sent_call_id = sent.get("call-id").map(str::to_string);
+    let Some(m) = resp else {
+        t.error = Some("sem resposta (porta fechada, bloqueada ou o PABX ignora OPTIONS)".into());
+        return t;
+    };
+    t.ok = true;
+    t.rtt_ms = Some(t0.elapsed().as_secs_f64() * 1000.0);
+    t.status = Some(m.start_line.trim_start_matches("SIP/2.0 ").to_string());
+    t.agent = m.agent().map(str::to_string);
+    t.recv_call_id = m.get("call-id").map(str::to_string);
+    if let Some(via) = m.get("via") {
+        t.recv_via = Some(via_sent_by(via));
+        if let Some(rcv) = via_param(via, "received") {
+            t.seen_from = Some(format!("{rcv}:{}", via_param(via, "rport").unwrap_or("?")));
+        }
+    }
+    // O servidor deve devolver Via e Call-ID exatamente como recebeu; se mudaram, algo reescreveu.
+    t.via_rewritten = t.recv_via.is_some() && t.recv_via != t.sent_via;
+    t.call_id_rewritten = t.recv_call_id.is_some() && t.recv_call_id != t.sent_call_id;
+    t
+}
+
+/// Teste heurístico contra um PABX/servidor SIP qualquer (OPTIONS por UDP e TCP).
+///
+/// Menos conclusivo que o espelho: o PABX devolve só os cabeçalhos de transação. Se o Via ou o
+/// Call-ID voltam diferentes do que foi enviado, um ALG no caminho os reescreveu.
+pub fn heuristic(host: &str, port: u16) -> Result<HeuristicResult, String> {
+    let host = host.trim();
+    let ip: IpAddr = match host.parse() {
+        Ok(ip) => ip,
+        Err(_) => super::resolve_v4(host)
+            .map(IpAddr::V4)
+            .ok_or_else(|| format!("não foi possível resolver \"{host}\""))?,
+    };
+    let timeout = Duration::from_secs(3);
+    let (udp, tcp) = std::thread::scope(|s| {
+        let u = s.spawn(|| heuristic_one(ip, host, port, "UDP", timeout));
+        let t = s.spawn(|| heuristic_one(ip, host, port, "TCP", timeout));
+        (u.join().unwrap(), t.join().unwrap())
+    });
+    let local = super::local_ip_for(ip).map(|l| l.to_string());
+    let public = udp
+        .seen_from
+        .clone()
+        .or(tcp.seen_from.clone())
+        .map(|s| s.rsplit_once(':').map_or(s.clone(), |x| x.0.to_string()));
+    let nat = public.as_ref().zip(local.as_ref()).map(|(p, l)| p != l);
+    let rewritten = |t: &HeuristicTest| t.via_rewritten || t.call_id_rewritten;
+    let (alg, status, finding) = if rewritten(&udp) || rewritten(&tcp) {
+        let via = match (rewritten(&udp), rewritten(&tcp)) {
+            (true, true) => "UDP e TCP",
+            (true, false) => "UDP",
+            _ => "TCP",
+        };
+        (
+            Some(true),
+            "Ativo",
+            Finding::new(
+                Level::Critical,
+                "SIP ALG ativo no caminho até o PABX",
+                format!(
+                    "O PABX recebeu por {via} cabeçalhos diferentes dos enviados (Via/Call-ID reescritos)."
+                ),
+            )
+            .with_action("Desative o SIP ALG (SIP Helper / SIP Passthrough) no roteador ou firewall."),
+        )
+    } else if !udp.ok && !tcp.ok {
+        (
+            None,
+            "Inconclusivo",
+            Finding::new(
+                Level::Warning,
+                "PABX não respondeu",
+                format!("Nenhuma resposta SIP de {host}:{port} por UDP nem TCP."),
+            )
+            .with_action(
+                "Confira endereço e porta SIP do PABX e se o firewall/fail2ban dele não bloqueou este IP.",
+            ),
+        )
+    } else if nat == Some(false) {
+        (
+            None,
+            "Sem NAT",
+            Finding::new(Level::Ok, "Sem NAT até o PABX", "O PABX está na mesma rede (sem NAT): não há roteador que possa aplicar SIP ALG neste caminho."),
+        )
+    } else if !udp.ok {
+        (
+            None,
+            "Inconclusivo",
+            Finding::new(Level::Warning, "SIP por UDP sem resposta", "O TCP respondeu, mas o UDP não: ALG ou firewall pode estar descartando SIP por UDP.")
+                .with_action("Verifique SIP ALG e regras de UDP 5060 no roteador; use o teste com o Servidor Comunic para confirmar."),
+        )
+    } else {
+        (
+            Some(false),
+            "Inativo",
+            Finding::new(Level::Ok, "Nenhuma reescrita detectada", "Via e Call-ID chegaram intactos ao PABX. Para analisar também o SDP (áudio), use o teste com o Servidor Comunic."),
+        )
+    };
+    Ok(HeuristicResult {
+        target: format!("{host}:{port}"),
+        local,
+        public,
+        nat,
+        alg_detected: alg,
+        status,
+        tests: vec![udp, tcp],
+        finding,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,5 +674,36 @@ mod tests {
         let recv = lines("c=IN IP4 177.10.20.30\r\nm=audio 40000 RTP/AVP 0");
         let diff: Vec<_> = sent.iter().filter(|l| !recv.contains(l)).collect();
         assert_eq!(diff.len(), 1);
+    }
+
+    /// PABX falso que responde ao OPTIONS; `alg` = o "roteador" reescreveu o Via.
+    fn fake_pabx(alg: bool) -> u16 {
+        let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = s.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 65535];
+            let (n, from) = s.recv_from(&mut buf).unwrap();
+            let req = SipMessage::parse(&String::from_utf8_lossy(&buf[..n]));
+            let mut via = req.get("via").unwrap().to_string();
+            if alg {
+                via = via.replace("127.0.0.1", "203.0.113.9");
+            }
+            let msg = format!(
+                "SIP/2.0 200 OK\r\nVia: {via};received=127.0.0.1\r\nCall-ID: {}\r\nUser-Agent: Yeastar P-Series\r\nContent-Length: 0\r\n\r\n",
+                req.get("call-id").unwrap()
+            );
+            s.send_to(msg.as_bytes(), from).unwrap();
+        });
+        port
+    }
+
+    #[test]
+    fn heuristic_detects_rewrite() {
+        let ip = "127.0.0.1".parse().unwrap();
+        let t = heuristic_one(ip, "127.0.0.1", fake_pabx(false), "UDP", Duration::from_secs(2));
+        assert!(t.ok && !t.via_rewritten && !t.call_id_rewritten, "{t:?}");
+        assert_eq!(t.agent.as_deref(), Some("Yeastar P-Series"));
+        let t = heuristic_one(ip, "127.0.0.1", fake_pabx(true), "UDP", Duration::from_secs(2));
+        assert!(t.ok && t.via_rewritten, "{t:?}");
     }
 }

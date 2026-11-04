@@ -14,3 +14,7 @@
 | 04/11/2026 | Menu lateral | Fixo (não rola), só mostra os menus e recolhe/expande — regra permanente. Tema e versão ficam na barra superior |
 | 04/11/2026 | Tela Início | Quatro blocos: Status da Rede, Saúde da Rede (codec escolhido pelo técnico), Placas de rede e Scanner com Ping, MTR e acesso web |
 | 04/11/2026 | Menu Rede | Abas: Portas e conexões · DNS · Rotas e MTU · Wi-Fi. Abas ficam dentro da página (o menu lateral só leva às páginas) |
+| 04/11/2026 | Menu Testes | Abas: Ping e MTR · Estabilidade · Velocidade · SIP ALG · Histórico. Testes seguem rodando ao trocar de aba ou de menu (páginas visitadas ficam montadas) |
+| 04/11/2026 | Bufferbloat | Ping ICMP a 1.1.1.1 durante download e upload; nota pelo maior aumento: A+ < 5 ms, A < 30, B < 60, C < 200, D < 400, F acima |
+| 04/11/2026 | Estabilidade | 1 ping/s por destino; queda = 3+ perdas seguidas; pico = mais que o dobro da mediana e +30 ms; gráfico com ~120 barras qualquer que seja a duração |
+| 04/11/2026 | Histórico | Um arquivo JSON por resultado na pasta de dados do app (`historico/`); comparação só entre resultados do mesmo tipo, ignorando diferenças dentro do ruído de medição |

@@ -6,6 +6,7 @@
 //! As funções são bloqueantes (sockets com timeout); quem chama decide a thread.
 //! Testes contínuos (ping, MTR, scanner, velocidade) recebem um [`Cancel`] e um callback de progresso.
 
+pub mod history;
 pub mod net;
 pub mod quality;
 pub mod verdict;

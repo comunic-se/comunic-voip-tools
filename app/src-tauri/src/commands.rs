@@ -1,9 +1,10 @@
 //! Comandos chamados pela interface. Testes demorados rodam fora da thread da janela
 //! (`spawn_blocking`) e os contínuos mandam progresso por `Channel`, com cancelamento por id.
 
+use comunic_core::history;
 use comunic_core::net::{
     adapters, cgnat, connections, dns, health, internet, mtr, mtu, ping, ports, resolve_v4, routes, scanner,
-    sipalg, status, stun, wifi,
+    sipalg, speed, stability, status, stun, wifi,
 };
 use comunic_core::quality::{estimate, Codec, Measurement, VoiceQuality};
 use comunic_core::verdict::Finding;
@@ -14,7 +15,7 @@ use std::net::Ipv4Addr;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 /// Testes em andamento que a interface pode cancelar.
@@ -143,12 +144,14 @@ pub async fn start_ping(
     target_host: String,
     job: String,
     on_event: Channel<ping::PingUpdate>,
+    options: Option<ping::PingOptions>,
     jobs: State<'_, Jobs>,
 ) -> Result<(), String> {
     let ip = blocking(move || target(&target_host)).await??;
     let cancel = jobs.start(&job);
+    let o = options.unwrap_or(ping::PingOptions { interval_ms: 500, ..Default::default() });
     let r = blocking(move || {
-        ping::run(ip, Duration::from_millis(500), None, &cancel, |u| {
+        ping::run_with(ip, o, &cancel, |u| {
             let _ = on_event.send(u.clone());
         });
     })
@@ -162,12 +165,14 @@ pub async fn start_mtr(
     target_host: String,
     job: String,
     on_event: Channel<mtr::MtrSnapshot>,
+    interval_ms: Option<u64>,
     jobs: State<'_, Jobs>,
 ) -> Result<(), String> {
     let ip = blocking(move || target(&target_host)).await??;
     let cancel = jobs.start(&job);
+    let every = Duration::from_millis(interval_ms.unwrap_or(1000).clamp(200, 10_000));
     let r = blocking(move || {
-        mtr::run(ip, 30, Duration::from_secs(1), &cancel, |s| {
+        mtr::run(ip, 30, every, &cancel, |s| {
             let _ = on_event.send(s.clone());
         })
     })
@@ -261,4 +266,95 @@ pub async fn mtu_check(target: String) -> Result<mtu::MtuResult, String> {
 #[tauri::command]
 pub async fn wifi_survey() -> Result<wifi::WifiSurvey, String> {
     blocking(wifi::survey).await
+}
+
+// ───────────────────────────────────────── Testes
+
+#[tauri::command]
+pub async fn start_speed(
+    duration_s: Option<u64>,
+    job: String,
+    on_event: Channel<speed::SpeedEvent>,
+    jobs: State<'_, Jobs>,
+) -> Result<speed::SpeedResult, String> {
+    let cancel = jobs.start(&job);
+    let d = Duration::from_secs(duration_s.unwrap_or(10).clamp(5, 30));
+    let r = blocking(move || {
+        speed::run(&cancel, d, |e| {
+            let _ = on_event.send(e);
+        })
+    })
+    .await;
+    jobs.finish(&job);
+    r
+}
+
+#[tauri::command]
+pub async fn stability_defaults() -> Result<Vec<stability::TargetSpec>, String> {
+    blocking(stability::default_targets).await
+}
+
+#[tauri::command]
+pub async fn start_stability(
+    targets: Vec<stability::TargetSpec>,
+    duration_s: u64,
+    job: String,
+    on_event: Channel<stability::StabilityReport>,
+    jobs: State<'_, Jobs>,
+) -> Result<stability::StabilityReport, String> {
+    if targets.is_empty() {
+        return Err("Informe ao menos um destino.".into());
+    }
+    let cancel = jobs.start(&job);
+    let r = blocking(move || {
+        stability::run(targets, Duration::from_secs(duration_s), &cancel, |s| {
+            let _ = on_event.send(s.clone());
+        })
+    })
+    .await;
+    jobs.finish(&job);
+    r
+}
+
+#[tauri::command]
+pub async fn sip_alg_heuristic(host: String, port: Option<u16>) -> Result<sipalg::HeuristicResult, String> {
+    blocking(move || sipalg::heuristic(&host, port.unwrap_or(5060))).await?
+}
+
+fn history_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path().app_data_dir().map(|d| d.join("historico")).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn history_save(entry: history::Entry, app: tauri::AppHandle) -> Result<history::Entry, String> {
+    let dir = history_dir(&app)?;
+    blocking(move || history::save(&dir, entry)).await?
+}
+
+#[tauri::command]
+pub async fn history_list(app: tauri::AppHandle) -> Result<Vec<history::Summary>, String> {
+    let dir = history_dir(&app)?;
+    blocking(move || history::list(&dir)).await
+}
+
+#[tauri::command]
+pub async fn history_get(id: String, app: tauri::AppHandle) -> Result<history::Entry, String> {
+    let dir = history_dir(&app)?;
+    blocking(move || history::get(&dir, &id)).await?
+}
+
+#[tauri::command]
+pub async fn history_rename(
+    id: String,
+    label: String,
+    app: tauri::AppHandle,
+) -> Result<history::Entry, String> {
+    let dir = history_dir(&app)?;
+    blocking(move || history::rename(&dir, &id, &label)).await?
+}
+
+#[tauri::command]
+pub async fn history_delete(id: String, app: tauri::AppHandle) -> Result<(), String> {
+    let dir = history_dir(&app)?;
+    blocking(move || history::delete(&dir, &id)).await?
 }

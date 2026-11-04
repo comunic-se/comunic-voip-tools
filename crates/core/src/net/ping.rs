@@ -44,21 +44,56 @@ fn snapshot(seq: u64, rtt_ms: Option<f64>, s: &RttStats) -> PingUpdate {
     }
 }
 
+/// Opções do ping livre.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+pub struct PingOptions {
+    pub interval_ms: u64,
+    /// Bytes de dados (32 = padrão do Windows).
+    pub payload: usize,
+    pub ttl: u8,
+    pub dont_fragment: bool,
+    /// `None` = contínuo até cancelar.
+    pub count: Option<u64>,
+}
+
+impl Default for PingOptions {
+    fn default() -> Self {
+        Self { interval_ms: 1000, payload: 32, ttl: 64, dont_fragment: false, count: None }
+    }
+}
+
 /// Pinga `target` a cada `interval` até `count` (ou até cancelar), avisando a cada resposta.
 pub fn run(
     target: Ipv4Addr,
     interval: Duration,
     count: Option<u64>,
     cancel: &Cancel,
+    on_update: impl FnMut(&PingUpdate),
+) -> RttStats {
+    let o = PingOptions { interval_ms: interval.as_millis() as u64, count, ..Default::default() };
+    run_with(target, o, cancel, on_update)
+}
+
+/// Ping com todas as opções.
+pub fn run_with(
+    target: Ipv4Addr,
+    o: PingOptions,
+    cancel: &Cancel,
     mut on_update: impl FnMut(&PingUpdate),
 ) -> RttStats {
     let mut stats = RttStats::new();
     let mut seq = 0;
-    while !cancel.is_cancelled() && count.is_none_or(|c| seq < c) {
+    let interval = Duration::from_millis(o.interval_ms.max(100));
+    let opts = Options {
+        ttl: o.ttl.max(1),
+        payload: o.payload.min(65_000),
+        dont_fragment: o.dont_fragment,
+        timeout: Duration::from_millis(1000).max(interval.min(Duration::from_secs(2))),
+    };
+    while !cancel.is_cancelled() && o.count.is_none_or(|c| seq < c) {
         seq += 1;
         let t0 = Instant::now();
-        let r = echo(target, Options { timeout: Duration::from_millis(1000), ..Default::default() });
-        let rtt = match r {
+        let rtt = match echo(target, opts) {
             Echo::Reply { rtt_ms, .. } => Some(rtt_ms),
             _ => None,
         };

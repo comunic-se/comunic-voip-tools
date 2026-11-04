@@ -91,10 +91,10 @@ export function Progress({ value, label }: { value: number; label: string }) {
 }
 
 /** Linha de tempo ao vivo (latência), com marca de perda. */
-export function LiveChart({ values, height = 120, warn = 150, crit = 250 }: { values: (number | null)[]; height?: number; warn?: number; crit?: number }) {
+export function LiveChart({ values, height = 120, warn = 150, crit = 250, floor = 50 }: { values: (number | null)[]; height?: number; warn?: number; crit?: number; floor?: number }) {
   const W = 600;
   const nums = values.filter((v): v is number => v != null);
-  const max = Math.max(50, ...nums) * 1.15;
+  const max = Math.max(floor, ...nums) * 1.15;
   const y = (v: number) => height - (v / max) * height;
   const step = W / Math.max(1, 59);
   const pts = values.slice(-60);

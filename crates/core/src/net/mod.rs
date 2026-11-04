@@ -18,6 +18,7 @@ pub mod scanner;
 pub mod sip;
 pub mod sipalg;
 pub mod speed;
+pub mod stability;
 pub mod status;
 pub mod stun;
 mod util;

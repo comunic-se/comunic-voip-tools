@@ -3,7 +3,7 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use comunic_core::net::{
     adapters, br, cgnat, connections, dns, health, internet, mtr, mtu, ping, ports, resolve_v4, routes,
-    scanner, sipalg, speed, status, stun, wifi,
+    scanner, sipalg, speed, stability, status, stun, wifi,
 };
 use comunic_core::quality::{estimate, Codec, Measurement};
 use comunic_core::verdict::{Finding, Level};
@@ -43,8 +43,21 @@ enum Command {
     },
     /// Varre a rede: dispositivos, fabricante, portas (padrão: a rede da placa principal)
     Scan { range: Option<String> },
-    /// SIP ALG com o Servidor Comunic
-    Alg,
+    /// SIP ALG com o Servidor Comunic, ou heurístico contra um PABX (--pabx)
+    Alg {
+        /// PABX/servidor SIP (host ou host:porta) para o teste heurístico
+        #[arg(long)]
+        pabx: Option<String>,
+    },
+    /// Estabilidade: gateway, DNS e internet (e o PABX) pingados em paralelo
+    Stability {
+        /// Duração em minutos
+        #[arg(short, long, default_value_t = 5)]
+        minutes: u64,
+        /// PABX a incluir
+        #[arg(long)]
+        pabx: Option<String>,
+    },
     /// CGNAT da operadora
     Cgnat,
     /// Tipo de NAT (STUN)
@@ -320,7 +333,86 @@ fn main() {
             }
             println!("\n{} dispositivo(s)", hosts.len());
         }
-        Command::Alg => {
+        Command::Alg { pabx: Some(p) } => {
+            let (host, port) = match p.rsplit_once(':') {
+                Some((h, pt)) if pt.parse::<u16>().is_ok() => (h.to_string(), pt.parse().unwrap()),
+                _ => (p.clone(), 5060),
+            };
+            let r = match sipalg::heuristic(&host, port) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            };
+            if json {
+                return print_json(&r);
+            }
+            println!("SIP ALG até {}: {}\n", r.target, r.status);
+            finding(&r.finding);
+            for t in &r.tests {
+                let state = match (&t.status, &t.error) {
+                    (Some(s), _) => format!(
+                        "{s}{}",
+                        if t.via_rewritten || t.call_id_rewritten { " · REESCRITO" } else { "" }
+                    ),
+                    (_, Some(e)) => e.clone(),
+                    _ => "sem resposta".into(),
+                };
+                println!("\n{}: {state}", t.transport);
+                if let Some(a) = &t.agent {
+                    println!("   agente {a}");
+                }
+                if let Some(s) = &t.seen_from {
+                    println!("   visto como {s}");
+                }
+            }
+        }
+        Command::Stability { minutes, pabx } => {
+            let mut targets = stability::default_targets();
+            if let Some(p) = pabx {
+                targets.push(stability::TargetSpec {
+                    label: "PABX".into(),
+                    host: p,
+                    role: stability::Role::Pabx,
+                });
+            }
+            let cancel = Cancel::new();
+            let r = stability::run(targets, Duration::from_secs(minutes * 60), &cancel, |s| {
+                if !json {
+                    let line: Vec<String> =
+                        s.targets.iter().map(|t| format!("{} {}%", t.label, br(t.loss_pct, 1))).collect();
+                    eprint!("\r{}s  {}      ", s.elapsed_s, line.join(" · "));
+                }
+            });
+            if json {
+                return print_json(&r);
+            }
+            eprintln!();
+            println!(
+                "{:<16} {:>16} {:>7} {:>8} {:>8} {:>8} {:>6}",
+                "Destino", "Endereço", "Perda", "Média", "Pior", "Jitter", "Quedas"
+            );
+            for t in &r.targets {
+                let m = |v: Option<f64>| v.map(|x| br(x, 0)).unwrap_or("—".into());
+                println!(
+                    "{:<16} {:>16} {:>6}% {:>8} {:>8} {:>8} {:>6}",
+                    t.label,
+                    t.host,
+                    br(t.loss_pct, 1),
+                    m(t.avg_ms),
+                    m(t.worst_ms),
+                    br(t.jitter_ms, 1),
+                    t.outages.len()
+                );
+            }
+            println!();
+            r.findings.iter().for_each(finding);
+            for e in r.events.iter().rev().take(10) {
+                println!("  {:>5}s  {:<12} {} — {}", e.t_s, e.target, e.kind, e.detail);
+            }
+        }
+        Command::Alg { pabx: None } => {
             let r = sipalg::detect();
             if json {
                 return print_json(&r);
@@ -388,6 +480,16 @@ fn main() {
                 m(r.latency_ms),
                 opt(r.server)
             );
+            if let Some(b) = &r.bufferbloat {
+                println!(
+                    "Bufferbloat {} · ociosa {} ms · baixando {} ms · enviando {} ms",
+                    b.grade,
+                    br(b.idle_ms, 0),
+                    m(b.download_ms),
+                    m(b.upload_ms)
+                );
+                finding(&b.finding);
+            }
             if let Some(e) = r.errors.first() {
                 println!("{e}");
             }

@@ -11,7 +11,7 @@ Ferramenta única de diagnóstico de rede e VoIP da [Comunic.se](https://comunic
 Em poucos minutos mostra **em qual camada está o problema** — PC/rede local, roteador/NAT, link/operadora
 ou servidor SIP — e gera o relatório para anexar no chamado.
 
-> **Status:** versão 3.0 em desenvolvimento (Fase 1 — Núcleo). Já funcionam: Início (status, saúde, placas, scanner, ping, MTR) e Rede (portas, conexões, DNS, rotas, MTU, Wi-Fi). Veja o [roadmap](docs/ROADMAP.md).
+> **Status:** versão 3.0 em desenvolvimento (Fase 1 — Núcleo). Já funcionam: Início (status, saúde, placas, scanner, ping, MTR), Rede (portas, conexões, DNS, rotas, MTU, Wi-Fi) e Testes (ping/MTR livres, estabilidade, velocidade com bufferbloat, SIP ALG e histórico antes × depois). Veja o [roadmap](docs/ROADMAP.md).
 
 ---
 
@@ -49,6 +49,14 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 - **DNS:** registros SIP do domínio (NAPTR, SRV de UDP/TCP/TLS, A) e comparação do DNS do computador com Cloudflare, Google, Quad9 e OpenDNS. Detecta DNS interceptado.
 - **Rotas e MTU:** por onde sai o tráfego para um destino, tabela de rotas e MTU do caminho (PPPoE, túnel/VPN).
 - **Wi-Fi:** redes próximas, ocupação dos canais e o melhor canal para o roteador.
+
+**Já funcionando — Testes:**
+
+- **Ping e MTR livres:** vários destinos ao mesmo tempo, com intervalo, tamanho, TTL e "não fragmentar"; copia em texto (formato WinMTR) ou CSV.
+- **Estabilidade:** gateway, DNS, internet e PABX pingados juntos por 5 min a 4 h (ou até parar), com linha do tempo, quedas e picos — e diz em qual camada está o problema (rede local, operadora ou caminho até o PABX).
+- **Velocidade + bufferbloat:** quanto a latência sobe com o link cheio, nota de A+ a F e o que fazer (SQM/QoS).
+- **SIP ALG:** conclusivo com o Servidor Comunic (mostra o que foi reescrito) e heurístico contra o PABX do cliente.
+- **Histórico antes × depois:** salve resultados com um nome e compare dois do mesmo tipo, com o que melhorou e o que piorou.
 
 **A caminho:** Monitor 24/7, SIP (OPTIONS/REGISTER), NAT e expiração de sessão UDP, captura SIP/RTP, sessões e relatórios — ver o [roadmap](docs/ROADMAP.md).
 

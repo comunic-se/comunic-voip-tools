@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Moon, Search, Sun } from "lucide-react";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { Inicio } from "./pages/Inicio";
 import { EmBreve } from "./pages/EmBreve";
 import { Rede } from "./pages/Rede";
+import { Testes } from "./pages/Testes";
 import { core } from "./lib/core";
 
 type Theme = "escuro" | "claro";
@@ -28,6 +29,10 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(stored("tema") === "claro" ? "claro" : "escuro");
   const [collapsed, setCollapsed] = useState(stored("menu") === "recolhido");
   const [version, setVersion] = useState<string | null>(null);
+  // Páginas já abertas continuam montadas (escondidas): testes longos seguem rodando ao trocar de menu.
+  const [visited, setVisited] = useState<Set<Page>>(() => new Set([page]));
+  useEffect(() => setVisited((v) => (v.has(page) ? v : new Set(v).add(page))), [page]);
+  const keep = (p: Page, el: ReactNode) => (visited.has(p) || page === p ? <div hidden={page !== p}>{el}</div> : null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -62,12 +67,12 @@ export function App() {
             </button>
           </div>
         </header>
-        {page === "inicio" && <Inicio />}
+        {keep("inicio", <Inicio />)}
         {page === "monitor" && (
           <EmBreve titulo="Monitor" fase="Fase 2" itens={["Servidores com ping e portas SIP", "Alertas e histórico", "Relatório por e-mail"]} />
         )}
-        {page === "rede" && <Rede />}
-        {page === "testes" && <EmBreve titulo="Testes" fase="Fase 1" itens={["Ping e MTR para qualquer destino", "Teste de MTU"]} />}
+        {keep("rede", <Rede />)}
+        {keep("testes", <Testes />)}
         {page === "voip" && <EmBreve titulo="VoIP" fase="Fase 1" itens={["SIP OPTIONS e REGISTER", "Tipo de NAT e expiração da sessão UDP"]} />}
         {page === "sessoes" && <EmBreve titulo="Sessões" fase="Fase 2" itens={["Atendimentos por cliente e chamado", "Relatório HTML/PDF"]} />}
       </main>
