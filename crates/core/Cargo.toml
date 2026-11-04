@@ -1,0 +1,14 @@
+[package]
+name = "comunic-core"
+description = "Motor de diagnóstico de rede e VoIP do Comunic - Voip Tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

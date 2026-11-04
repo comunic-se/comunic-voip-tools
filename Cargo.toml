@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/cli", "app/src-tauri"]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.80"
+authors = ["Comunic.se <suporte@comunic.se>"]
+license-file = "LICENSE"
+repository = "https://github.com/comunic-se/comunic-voip-tools"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+comunic-core = { path = "crates/core" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,17 @@
+[package]
+name = "comunic-cli"
+description = "Linha de comando do Comunic - Voip Tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[[bin]]
+name = "comunic-voip-tools"
+path = "src/main.rs"
+
+[dependencies]
+comunic-core.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive"] }

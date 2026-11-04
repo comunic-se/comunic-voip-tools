@@ -11,7 +11,7 @@ Ferramenta única de diagnóstico de rede e VoIP da [Comunic.se](https://comunic
 Em poucos minutos mostra **em qual camada está o problema** — PC/rede local, roteador/NAT, link/operadora
 ou servidor SIP — e gera o relatório para anexar no chamado.
 
-> **Status:** versão 3.0 em desenvolvimento (Fase 0 — Fundação). Veja o [roadmap](docs/ROADMAP.md).
+> **Status:** versão 3.0 em desenvolvimento (Fase 0 — Fundação: base do código pronta). Veja o [roadmap](docs/ROADMAP.md).
 
 ---
 
@@ -61,7 +61,23 @@ scripts/        configuração do ambiente e utilitários
 1. Configure o ambiente (Windows): `powershell -ExecutionPolicy Bypass -File .\scripts\setup-ambiente.ps1`
 2. Leia o [guia de contribuição](CONTRIBUTING.md).
 
+```
+# app desktop (abre a janela com recarga automática)
+cd app
+pnpm install
+pnpm tauri dev
+
+# linha de comando
+cargo run -p comunic-cli -- mos --rtt 40 --jitter 5 --perda 0.5
+
+# testes e verificações (o CI roda os mesmos no Windows e no Linux)
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
 Requisitos: Rust estável (MSVC no Windows), Node.js LTS + pnpm, Python 3.12+, Git e GitHub CLI.
+No Linux, as dependências do Tauri: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`.
 Para captura de pacotes no Windows: [Npcap](https://npcap.com) gratuito (o pktmon nativo é usado quando o Npcap não está instalado).
 
 ## Equipe

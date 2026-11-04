@@ -35,6 +35,8 @@ Exemplos: `feat(core): REGISTER com digest`, `fix(app): gráfico do ping travand
 
 ## Regras
 
+- Nomes no código (tipos, funções, variáveis) em inglês; comentários, documentação, commits e textos para o usuário em português.
+- Números para o usuário no formato brasileiro (3,9 · 1.500), nunca com ponto decimal.
 - Textos para o usuário em português do Brasil, claros e com termos técnicos corretos.
 - Nada de senhas, tokens ou endereços internos no código — use variáveis de ambiente / `.env` (que não vai para o Git).
 - O endereço do servidor de testes nunca aparece na interface, nos logs ou nos relatórios.
