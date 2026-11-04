@@ -112,3 +112,39 @@ export function LiveChart({ values, height = 120, warn = 150, crit = 250 }: { va
     </svg>
   );
 }
+
+/** Abas da página (o menu lateral só leva às páginas; o resto fica aqui dentro). */
+export function Tabs<T extends string>(props: { tabs: { id: T; label: string; icon?: ReactNode }[]; value: T; onChange: (t: T) => void; label: string }) {
+  return (
+    <div className="tabs" role="tablist" aria-label={props.label}>
+      {props.tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={props.value === t.id}
+          className="tabs__tab"
+          onClick={() => props.onChange(t.id)}
+        >
+          {t.icon}
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Formulário de uma linha: campo(s) + botão, que quebra em telas estreitas. */
+export function InlineForm(props: { onSubmit: () => void; children: ReactNode }) {
+  return (
+    <form
+      className="inline-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        props.onSubmit();
+      }}
+    >
+      {props.children}
+    </form>
+  );
+}

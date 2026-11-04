@@ -2,7 +2,8 @@
 
 use clap::{Parser, Subcommand, ValueEnum};
 use comunic_core::net::{
-    adapters, br, cgnat, health, internet, mtr, ping, resolve_v4, scanner, sipalg, speed, status, stun,
+    adapters, br, cgnat, connections, dns, health, internet, mtr, mtu, ping, ports, resolve_v4, routes,
+    scanner, sipalg, speed, status, stun, wifi,
 };
 use comunic_core::quality::{estimate, Codec, Measurement};
 use comunic_core::verdict::{Finding, Level};
@@ -52,6 +53,34 @@ enum Command {
     Speed,
     /// Saúde da rede: latência, jitter, velocidade, MOS, buffer e chamadas por codec
     Health,
+    /// Testa portas TCP/UDP/TLS (ex.: "5060/udp, 5061/tls, 443")
+    Ports {
+        host: String,
+        #[arg(default_value = "5060/udp, 5060/tcp, 5061/tls, 3478/udp, 443/tls")]
+        ports: String,
+    },
+    /// Conexões ativas por programa
+    Conns {
+        /// Só SIP/RTP
+        #[arg(long)]
+        voip: bool,
+    },
+    /// Registros SIP do domínio (NAPTR/SRV/A)
+    Dns {
+        domain: String,
+        /// Servidor DNS (padrão: o do computador)
+        #[arg(long)]
+        server: Option<std::net::IpAddr>,
+        /// Compara o tempo entre servidores DNS
+        #[arg(long)]
+        compare: bool,
+    },
+    /// Tabela de rotas, ou a rota até um destino
+    Routes { target: Option<String> },
+    /// MTU do caminho até um destino
+    Mtu { target: String },
+    /// Redes Wi-Fi próximas e canais
+    Wifi,
     /// Estima a qualidade de voz (MOS) a partir de latência, jitter e perda
     Mos {
         #[arg(long)]
@@ -396,6 +425,170 @@ fn main() {
                 );
             }
             println!();
+            r.findings.iter().for_each(finding);
+        }
+        Command::Ports { host, ports: spec } => {
+            let mut res = Vec::new();
+            let mut fail = None;
+            ports::scan(&host, &spec, &Cancel::new(), |e| match e {
+                ports::PortEvent::Result(r) => res.push(r),
+                ports::PortEvent::Failed { message } => fail = Some(message),
+                _ => {}
+            });
+            if let Some(m) = fail {
+                eprintln!("{m}");
+                std::process::exit(2)
+            }
+            res.sort_by_key(|r| (r.port, r.proto.label()));
+            if json {
+                return print_json(&res);
+            }
+            for r in &res {
+                println!(
+                    "{:>5}/{:<4} {:<20} {}",
+                    r.port,
+                    r.proto.label(),
+                    r.state_label,
+                    r.detail.clone().unwrap_or_default()
+                );
+            }
+        }
+        Command::Conns { voip } => {
+            let l = connections::list().unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(2)
+            });
+            let l: Vec<_> = l.into_iter().filter(|c| !voip || c.voip).collect();
+            if json {
+                return print_json(&l);
+            }
+            for c in &l {
+                let remote = c
+                    .remote
+                    .as_ref()
+                    .map(|r| format!("{r}:{}", c.remote_port.unwrap_or(0)))
+                    .unwrap_or("—".into());
+                println!(
+                    "{:<4} {:<28} {:<28} {:<22} {}",
+                    c.proto,
+                    format!("{}:{}", c.local, c.local_port),
+                    remote,
+                    c.state.unwrap_or(""),
+                    c.process.clone().unwrap_or_default()
+                );
+            }
+        }
+        Command::Dns { domain, server, compare } => {
+            if compare {
+                let r = dns::compare(&domain);
+                if json {
+                    return print_json(&r);
+                }
+                for s in &r.servers {
+                    println!(
+                        "{:<18} {:<16} {:>8} ms  {}",
+                        s.label,
+                        s.server.to_string(),
+                        s.rtt_ms.map(|v| br(v, 0)).unwrap_or("—".into()),
+                        s.answer.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ")
+                    );
+                }
+                println!();
+                return r.findings.iter().for_each(finding);
+            }
+            let r = dns::sip_lookup(&domain, server).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(2)
+            });
+            if json {
+                return print_json(&r);
+            }
+            println!(
+                "Servidor {}  ·  A: {}",
+                r.server,
+                if r.a.is_empty() {
+                    "—".into()
+                } else {
+                    r.a.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ")
+                }
+            );
+            for s in &r.srv {
+                for rec in &s.records {
+                    if let dns::Record::Srv { priority, weight, port, target, .. } = rec {
+                        println!("{:<11} prio {priority} peso {weight} porta {port} → {target}", s.service);
+                    }
+                }
+            }
+            println!();
+            r.findings.iter().for_each(finding);
+        }
+        Command::Routes { target } => {
+            if let Some(t) = target {
+                let p = routes::route_to(&t).unwrap_or_else(|e| {
+                    eprintln!("{e}");
+                    std::process::exit(2)
+                });
+                if json {
+                    return print_json(&p);
+                }
+                println!(
+                    "{} ({}) sai pela placa {} com IP {} via {}",
+                    p.target,
+                    p.ip,
+                    opt(p.adapter),
+                    opt(p.local_ip),
+                    if p.on_link { "rede local".into() } else { opt(p.gateway) }
+                );
+                return;
+            }
+            let t = routes::table();
+            if json {
+                return print_json(&t);
+            }
+            for r in &t {
+                println!(
+                    "{:<20} {:<16} {:<24} {}",
+                    r.destination,
+                    r.gateway.map(|g| g.to_string()).unwrap_or("rede direta".into()),
+                    r.interface,
+                    r.metric
+                );
+            }
+        }
+        Command::Mtu { target } => {
+            let r = mtu::check(&target).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(2)
+            });
+            if json {
+                return print_json(&r);
+            }
+            println!(
+                "MTU do caminho até {}: {}  (placa {}: {})\n",
+                r.ip,
+                opt(r.path_mtu),
+                opt(r.adapter.clone()),
+                opt(r.interface_mtu)
+            );
+            finding(&r.finding);
+        }
+        Command::Wifi => {
+            let r = wifi::survey();
+            if json {
+                return print_json(&r);
+            }
+            for n in &r.networks {
+                println!(
+                    "{} {:<28} {:>3}%  canal {:>3}  {:<8} {}",
+                    if n.connected { "*" } else { " " },
+                    n.ssid,
+                    n.signal_pct,
+                    n.channel,
+                    n.band,
+                    n.security.clone().unwrap_or_default()
+                );
+            }
+            println!("\nMelhor canal: 2,4 GHz → {} · 5 GHz → {}\n", opt(r.best_24), opt(r.best_5));
             r.findings.iter().for_each(finding);
         }
         Command::Mos { rtt, jitter, perda, codec } => {

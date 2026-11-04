@@ -3,6 +3,7 @@ import { Moon, Search, Sun } from "lucide-react";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { Inicio } from "./pages/Inicio";
 import { EmBreve } from "./pages/EmBreve";
+import { Rede } from "./pages/Rede";
 import { core } from "./lib/core";
 
 type Theme = "escuro" | "claro";
@@ -65,7 +66,7 @@ export function App() {
         {page === "monitor" && (
           <EmBreve titulo="Monitor" fase="Fase 2" itens={["Servidores com ping e portas SIP", "Alertas e histórico", "Relatório por e-mail"]} />
         )}
-        {page === "rede" && <EmBreve titulo="Rede" fase="Fase 1" itens={["Tabela de rotas e conexões ativas", "Teste de portas TCP/UDP/TLS"]} />}
+        {page === "rede" && <Rede />}
         {page === "testes" && <EmBreve titulo="Testes" fase="Fase 1" itens={["Ping e MTR para qualquer destino", "Teste de MTU"]} />}
         {page === "voip" && <EmBreve titulo="VoIP" fase="Fase 1" itens={["SIP OPTIONS e REGISTER", "Tipo de NAT e expiração da sessão UDP"]} />}
         {page === "sessoes" && <EmBreve titulo="Sessões" fase="Fase 2" itens={["Atendimentos por cliente e chamado", "Relatório HTML/PDF"]} />}

@@ -2,7 +2,8 @@
 //! (`spawn_blocking`) e os contínuos mandam progresso por `Channel`, com cancelamento por id.
 
 use comunic_core::net::{
-    adapters, cgnat, health, internet, mtr, ping, resolve_v4, scanner, sipalg, status, stun,
+    adapters, cgnat, connections, dns, health, internet, mtr, mtu, ping, ports, resolve_v4, routes, scanner,
+    sipalg, status, stun, wifi,
 };
 use comunic_core::quality::{estimate, Codec, Measurement, VoiceQuality};
 use comunic_core::verdict::Finding;
@@ -189,4 +190,75 @@ pub fn open_web(url: String, app: tauri::AppHandle) -> Result<(), String> {
         return Err("endereço inválido".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+// ───────────────────────────────────────── menu Rede
+
+#[derive(Serialize)]
+pub struct Preset {
+    name: &'static str,
+    ports: &'static str,
+}
+
+#[tauri::command]
+pub fn port_presets() -> Vec<Preset> {
+    ports::PRESETS.iter().map(|(name, ports)| Preset { name, ports }).collect()
+}
+
+#[tauri::command]
+pub async fn test_ports(
+    host: String,
+    spec: String,
+    job: String,
+    on_event: Channel<ports::PortEvent>,
+    jobs: State<'_, Jobs>,
+) -> Result<(), String> {
+    let cancel = jobs.start(&job);
+    let r = blocking(move || {
+        ports::scan(&host, &spec, &cancel, |e| {
+            let _ = on_event.send(e);
+        })
+    })
+    .await;
+    jobs.finish(&job);
+    r
+}
+
+#[tauri::command]
+pub async fn list_connections() -> Result<Vec<connections::Connection>, String> {
+    blocking(connections::list).await?
+}
+
+#[tauri::command]
+pub async fn dns_sip(domain: String, server: Option<String>) -> Result<dns::SipDns, String> {
+    let server = match server.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => Some(s.parse().map_err(|_| format!("Servidor DNS inválido: \"{s}\"."))?),
+        None => None,
+    };
+    blocking(move || dns::sip_lookup(&domain, server)).await?
+}
+
+#[tauri::command]
+pub async fn dns_compare(name: String) -> Result<dns::DnsCompare, String> {
+    blocking(move || dns::compare(&name)).await
+}
+
+#[tauri::command]
+pub async fn list_routes() -> Result<Vec<routes::Route>, String> {
+    blocking(routes::table).await
+}
+
+#[tauri::command]
+pub async fn route_to(target: String) -> Result<routes::PathInfo, String> {
+    blocking(move || routes::route_to(&target)).await?
+}
+
+#[tauri::command]
+pub async fn mtu_check(target: String) -> Result<mtu::MtuResult, String> {
+    blocking(move || mtu::check(&target)).await?
+}
+
+#[tauri::command]
+pub async fn wifi_survey() -> Result<wifi::WifiSurvey, String> {
+    blocking(wifi::survey).await
 }

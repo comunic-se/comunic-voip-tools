@@ -60,6 +60,36 @@ fn main() {
             });
         }
         "speed" => println!("{:#?}", speed::run(&Cancel::new(), Duration::from_secs(3), |_| {})),
+        "conns" => {
+            let l = connections::list().unwrap();
+            for c in l.iter().take(8) {
+                println!("{:?}", c);
+            }
+            println!("total {}", l.len());
+        }
+        "routes" => {
+            for r in routes::table() {
+                println!("{:?}", r);
+            }
+            println!("{:?}", routes::route_to("1.1.1.1"));
+        }
+        "mtu" => println!("{:#?}", mtu::check(&std::env::args().nth(2).unwrap_or("192.0.2.1".into()))),
+        "ports" => ports::scan(
+            &std::env::args().nth(2).unwrap(),
+            &std::env::args().nth(3).unwrap(),
+            &Cancel::new(),
+            |e| println!("{}", serde_json::to_string(&e).unwrap()),
+        ),
+        "dns" => println!(
+            "{:#?}",
+            dns::query(
+                std::env::args().nth(2).unwrap().parse().unwrap(),
+                "google.com",
+                dns::RType::A,
+                Duration::from_secs(2)
+            )
+        ),
+        "wifi" => println!("{:#?}", wifi::survey()),
         _ => {}
     }
 }

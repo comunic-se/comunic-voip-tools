@@ -260,3 +260,130 @@ export const errorText = (e: unknown) => (e instanceof Error ? e.message : Strin
 
 /** Ordena IPs v4 numericamente. */
 export const ipKey = (ip: string) => ip.split(".").reduce((a, o) => a * 256 + Number(o), 0);
+
+// ───────────────────────────────────────── menu Rede
+
+export type Proto = "tcp" | "udp" | "tls";
+export interface CertInfo {
+  subject: string | null;
+  issuer: string | null;
+  expires: string | null;
+  days_left: number | null;
+  trusted: boolean;
+}
+export interface PortResult {
+  port: number;
+  proto: Proto;
+  state: "open" | "closed" | "filtered";
+  level: Level;
+  state_label: string;
+  detail: string | null;
+  rtt_ms: number | null;
+  cert: CertInfo | null;
+}
+export type PortEvent =
+  | { event: "started"; host: string; ip: string; total: number }
+  | ({ event: "result" } & PortResult)
+  | { event: "finished"; open: number; total: number; seconds: number }
+  | { event: "failed"; message: string };
+
+export interface Connection {
+  proto: "TCP" | "UDP";
+  local: string;
+  local_port: number;
+  remote: string | null;
+  remote_port: number | null;
+  state: string | null;
+  pid: number | null;
+  process: string | null;
+  voip: boolean;
+}
+
+export type DnsRecord =
+  | { type: "a"; name: string; ttl: number; ip: string }
+  | { type: "aaaa"; name: string; ttl: number; ip: string }
+  | { type: "cname"; name: string; ttl: number; target: string }
+  | { type: "srv"; name: string; ttl: number; priority: number; weight: number; port: number; target: string }
+  | { type: "naptr"; name: string; ttl: number; order: number; preference: number; flags: string; service: string; replacement: string };
+
+export interface SipDns {
+  domain: string;
+  server: string;
+  a: string[];
+  cname: string | null;
+  naptr: DnsRecord[];
+  srv: { service: string; transport: string; records: DnsRecord[]; targets: [string, string[]][] }[];
+  findings: Finding[];
+}
+
+export interface DnsCompare {
+  name: string;
+  servers: { server: string; label: string; system: boolean; rtt_ms: number | null; status: string; answer: string[] }[];
+  findings: Finding[];
+}
+
+export interface Route {
+  destination: string;
+  prefix: number;
+  gateway: string | null;
+  interface: string;
+  metric: number;
+  is_default: boolean;
+}
+
+export interface PathInfo {
+  target: string;
+  ip: string;
+  local_ip: string | null;
+  adapter: string | null;
+  gateway: string | null;
+  route: Route | null;
+  on_link: boolean;
+}
+
+export interface MtuResult {
+  target: string;
+  ip: string;
+  adapter: string | null;
+  interface_mtu: number | null;
+  path_mtu: number | null;
+  finding: Finding;
+}
+
+export interface WifiNetwork {
+  ssid: string;
+  bssid: string | null;
+  signal_pct: number;
+  channel: number;
+  band: string;
+  security: string | null;
+  radio: string | null;
+  connected: boolean;
+}
+export interface ChannelLoad {
+  channel: number;
+  networks: number;
+  load: number;
+}
+export interface WifiSurvey {
+  has_adapter: boolean;
+  networks: WifiNetwork[];
+  channels_24: ChannelLoad[];
+  channels_5: ChannelLoad[];
+  best_24: number | null;
+  best_5: number | null;
+  findings: Finding[];
+}
+
+export const rede = {
+  portPresets: () => call<{ name: string; ports: string }[]>("port_presets"),
+  testPorts: (host: string, spec: string, job: string, on: (e: PortEvent) => void) =>
+    call<void>("test_ports", { host, spec, job, onEvent: channel(on) }),
+  connections: () => call<Connection[]>("list_connections"),
+  dnsSip: (domain: string, server: string | null) => call<SipDns>("dns_sip", { domain, server }),
+  dnsCompare: (name: string) => call<DnsCompare>("dns_compare", { name }),
+  routes: () => call<Route[]>("list_routes"),
+  routeTo: (target: string) => call<PathInfo>("route_to", { target }),
+  mtu: (target: string) => call<MtuResult>("mtu_check", { target }),
+  wifi: () => call<WifiSurvey>("wifi_survey"),
+};

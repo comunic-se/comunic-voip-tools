@@ -13,3 +13,4 @@
 | 04/11/2026 | Marca | Logo Comunic.se reconstruído com proporção áurea (H/φ, H/φ³, H/φ⁴); ícone versão B (com pulso) aprovado. Ver [design/SINAL.md](design/SINAL.md) |
 | 04/11/2026 | Menu lateral | Fixo (não rola), só mostra os menus e recolhe/expande — regra permanente. Tema e versão ficam na barra superior |
 | 04/11/2026 | Tela Início | Quatro blocos: Status da Rede, Saúde da Rede (codec escolhido pelo técnico), Placas de rede e Scanner com Ping, MTR e acesso web |
+| 04/11/2026 | Menu Rede | Abas: Portas e conexões · DNS · Rotas e MTU · Wi-Fi. Abas ficam dentro da página (o menu lateral só leva às páginas) |

@@ -11,7 +11,7 @@ Ferramenta única de diagnóstico de rede e VoIP da [Comunic.se](https://comunic
 Em poucos minutos mostra **em qual camada está o problema** — PC/rede local, roteador/NAT, link/operadora
 ou servidor SIP — e gera o relatório para anexar no chamado.
 
-> **Status:** versão 3.0 em desenvolvimento (Fase 1 — Núcleo). Já funcionam: Status da Rede, Saúde da Rede, Placas de rede, Scanner, Ping e MTR. Veja o [roadmap](docs/ROADMAP.md).
+> **Status:** versão 3.0 em desenvolvimento (Fase 1 — Núcleo). Já funcionam: Início (status, saúde, placas, scanner, ping, MTR) e Rede (portas, conexões, DNS, rotas, MTU, Wi-Fi). Veja o [roadmap](docs/ROADMAP.md).
 
 ---
 
@@ -34,13 +34,21 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 
 ## O que ele faz
 
-**Já funcionando (tela Início e linha de comando):**
+**Já funcionando — Início:**
 
 - **Status da Rede:** IP interno e externo, gateway, roteador (fabricante e modelo), link (cabo/Wi-Fi, velocidade, sinal), acesso à internet, CGNAT e SIP ALG.
 - **Saúde da Rede:** download, upload, latência, jitter, perda, MOS, buffer de jitter recomendado e chamadas simultâneas por codec (G.711, G.722, G.729, Opus).
 - **Placas de rede:** todas as placas com MAC, fabricante, IPs, gateway, DNS, MTU, velocidade, Wi-Fi e alertas (duas placas na mesma rede, VPN com rota padrão, sinal fraco, DHCP falhando).
 - **Scanner de rede:** dispositivos, fabricante pelo MAC (destaca telefonia IP: Yeastar, Yealink, Grandstream, Intelbras…), modelo pela página web ou SIP, portas abertas — com Ping, MTR e acesso web em um clique.
 - **Ping e MTR ao vivo**, com interpretação automática do caminho.
+
+**Já funcionando — Rede:**
+
+- **Portas:** TCP, UDP com resposta real (SIP OPTIONS, STUN, DNS) e TLS com o certificado (vencido, perto de vencer, não confiável). Conjuntos prontos: VoIP, Yeastar, Web, Acesso remoto.
+- **Conexões ativas** por programa (netstat), com filtro SIP/RTP.
+- **DNS:** registros SIP do domínio (NAPTR, SRV de UDP/TCP/TLS, A) e comparação do DNS do computador com Cloudflare, Google, Quad9 e OpenDNS. Detecta DNS interceptado.
+- **Rotas e MTU:** por onde sai o tráfego para um destino, tabela de rotas e MTU do caminho (PPPoE, túnel/VPN).
+- **Wi-Fi:** redes próximas, ocupação dos canais e o melhor canal para o roteador.
 
 **A caminho:** Monitor 24/7, SIP (OPTIONS/REGISTER), NAT e expiração de sessão UDP, captura SIP/RTP, sessões e relatórios — ver o [roadmap](docs/ROADMAP.md).
 
@@ -71,7 +79,7 @@ cd app
 pnpm install
 pnpm tauri dev
 
-# linha de comando (status, adapters, ping, mtr, scan, alg, cgnat, nat, speed, health, mos)
+# linha de comando (status, adapters, ping, mtr, scan, alg, cgnat, nat, speed, health, ports, conns, dns, routes, mtu, wifi, mos)
 cargo run -p comunic-cli -- status
 cargo run -p comunic-cli -- scan 192.168.0.0/24
 cargo run -p comunic-cli -- mtr 8.8.8.8 -c 20 --json

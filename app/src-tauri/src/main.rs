@@ -24,6 +24,15 @@ fn main() {
             commands::start_mtr,
             commands::cancel_job,
             commands::open_web,
+            commands::port_presets,
+            commands::test_ports,
+            commands::list_connections,
+            commands::dns_sip,
+            commands::dns_compare,
+            commands::list_routes,
+            commands::route_to,
+            commands::mtu_check,
+            commands::wifi_survey,
         ])
         .run(tauri::generate_context!())
         .expect("não foi possível iniciar o Comunic - Voip Tools");
