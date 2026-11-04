@@ -11,7 +11,7 @@ Ferramenta única de diagnóstico de rede e VoIP da [Comunic.se](https://comunic
 Em poucos minutos mostra **em qual camada está o problema** — PC/rede local, roteador/NAT, link/operadora
 ou servidor SIP — e gera o relatório para anexar no chamado.
 
-> **Status:** versão 3.0 em desenvolvimento (Fase 0 — Fundação: base do código pronta). Veja o [roadmap](docs/ROADMAP.md).
+> **Status:** versão 3.0 em desenvolvimento (Fase 1 — Núcleo). Já funcionam: Status da Rede, Saúde da Rede, Placas de rede, Scanner, Ping e MTR. Veja o [roadmap](docs/ROADMAP.md).
 
 ---
 
@@ -32,13 +32,17 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 
 ---
 
-## O que ele faz (v1)
+## O que ele faz
 
-- **Diagnóstico guiado:** um clique testa as quatro camadas em paralelo e entrega o veredito com a ação recomendada.
-- **Monitor:** acompanha seus servidores SIP/PABX 24/7 (ping, portas UDP/TCP/TLS, FQDN), com alertas, histórico e e-mail.
-- **Rede local e scanner:** adaptadores, Wi-Fi, CGNAT, MTU, jitter, buffer recomendado e varredura de telefones IP.
-- **Ping e MTR**, **SIP** (OPTIONS, REGISTER), **SIP ALG**, **NAT/STUN**, **portas**, **velocidade**, **captura SIP/RTP**.
-- **Sessões e relatórios** HTML/PDF por atendimento.
+**Já funcionando (tela Início e linha de comando):**
+
+- **Status da Rede:** IP interno e externo, gateway, roteador (fabricante e modelo), link (cabo/Wi-Fi, velocidade, sinal), acesso à internet, CGNAT e SIP ALG.
+- **Saúde da Rede:** download, upload, latência, jitter, perda, MOS, buffer de jitter recomendado e chamadas simultâneas por codec (G.711, G.722, G.729, Opus).
+- **Placas de rede:** todas as placas com MAC, fabricante, IPs, gateway, DNS, MTU, velocidade, Wi-Fi e alertas (duas placas na mesma rede, VPN com rota padrão, sinal fraco, DHCP falhando).
+- **Scanner de rede:** dispositivos, fabricante pelo MAC (destaca telefonia IP: Yeastar, Yealink, Grandstream, Intelbras…), modelo pela página web ou SIP, portas abertas — com Ping, MTR e acesso web em um clique.
+- **Ping e MTR ao vivo**, com interpretação automática do caminho.
+
+**A caminho:** Monitor 24/7, SIP (OPTIONS/REGISTER), NAT e expiração de sessão UDP, captura SIP/RTP, sessões e relatórios — ver o [roadmap](docs/ROADMAP.md).
 
 Substitui: Advanced IP Scanner, WinMTR, SIP ALG Detector, ping, ipconfig, netstat, nc/nmap, Wireshark/tcpdump e speedtest.
 
@@ -67,8 +71,10 @@ cd app
 pnpm install
 pnpm tauri dev
 
-# linha de comando
-cargo run -p comunic-cli -- mos --rtt 40 --jitter 5 --perda 0.5
+# linha de comando (status, adapters, ping, mtr, scan, alg, cgnat, nat, speed, health, mos)
+cargo run -p comunic-cli -- status
+cargo run -p comunic-cli -- scan 192.168.0.0/24
+cargo run -p comunic-cli -- mtr 8.8.8.8 -c 20 --json
 
 # testes e verificações (o CI roda os mesmos no Windows e no Linux)
 cargo fmt --all

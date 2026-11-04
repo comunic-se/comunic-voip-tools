@@ -1,4 +1,6 @@
-import { Activity, Folder, Gauge, House, Moon, Network, Phone, Sun, type LucideIcon } from "lucide-react";
+// Menu lateral: fixo na tela (não rola com o conteúdo), só recolhe/expande e mostra os menus.
+// Regra do projeto — ver docs/design/SINAL.md.
+import { Activity, ChevronsLeft, ChevronsRight, Folder, Gauge, House, Network, Phone, type LucideIcon } from "lucide-react";
 import { Logo } from "./Logo";
 
 export type Page = "inicio" | "monitor" | "rede" | "testes" | "voip" | "sessoes";
@@ -15,16 +17,15 @@ const items: { id: Page; label: string; icon: LucideIcon }[] = [
 interface Props {
   page: Page;
   onNavigate: (p: Page) => void;
-  theme: "escuro" | "claro";
-  onToggleTheme: () => void;
-  version: string | null;
+  collapsed: boolean;
+  onToggle: () => void;
 }
 
-export function Sidebar({ page, onNavigate, theme, onToggleTheme, version }: Props) {
+export function Sidebar({ page, onNavigate, collapsed, onToggle }: Props) {
   return (
-    <nav className="sidebar" aria-label="Menu principal">
+    <nav className={`sidebar${collapsed ? " sidebar--collapsed" : ""}`} aria-label="Menu principal">
       <div className="sidebar__logo">
-        <Logo height={34} />
+        <Logo height={34} compact={collapsed} />
       </div>
       <ul className="nav">
         {items.map(({ id, label, icon: Icon }) => (
@@ -34,20 +35,24 @@ export function Sidebar({ page, onNavigate, theme, onToggleTheme, version }: Pro
               className="nav__item"
               aria-current={page === id ? "page" : undefined}
               onClick={() => onNavigate(id)}
+              title={collapsed ? label : undefined}
             >
               <Icon size={19} strokeWidth={1.8} aria-hidden />
-              {label}
+              <span className="nav__label">{label}</span>
             </button>
           </li>
         ))}
       </ul>
-      <div className="sidebar__foot">
-        <button type="button" className="theme-toggle" onClick={onToggleTheme}>
-          {theme === "escuro" ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />}
-          {theme === "escuro" ? "Tema claro" : "Tema escuro"}
-        </button>
-        <span className="mono muted">{version ? `motor v${version}` : "modo navegador"}</span>
-      </div>
+      <button
+        type="button"
+        className="nav__item sidebar__toggle"
+        onClick={onToggle}
+        aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
+        title={collapsed ? "Expandir menu" : "Recolher menu"}
+      >
+        {collapsed ? <ChevronsRight size={19} aria-hidden /> : <ChevronsLeft size={19} aria-hidden />}
+        <span className="nav__label">Recolher</span>
+      </button>
     </nav>
   );
 }

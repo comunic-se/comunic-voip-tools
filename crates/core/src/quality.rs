@@ -63,32 +63,62 @@ impl RttStats {
     }
 }
 
-/// Codec usado na estimativa.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// Codec de áudio: qualidade estimada e banda por chamada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Codec {
     /// G.711 (PCMA/PCMU) com ocultação de perda (PLC).
     #[default]
     G711,
+    /// G.722 (banda larga, HD Voice).
+    G722,
     /// G.729 / G.729A.
     G729,
+    /// Opus (~24 kbit/s de áudio).
+    Opus,
 }
 
 impl Codec {
+    pub const ALL: [Codec; 4] = [Codec::G711, Codec::G722, Codec::G729, Codec::Opus];
+
     /// (Ie, Bpl) — degradação do equipamento e robustez à perda, ITU-T G.113.
+    /// G.722 e Opus são banda larga; aqui entram na escala de banda estreita (estimativa conservadora).
     fn impairment(self) -> (f64, f64) {
         match self {
-            Codec::G711 => (0.0, 25.1),
+            Codec::G711 | Codec::G722 => (0.0, 25.1),
             Codec::G729 => (11.0, 19.0),
+            Codec::Opus => (0.0, 30.0),
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Codec::G711 => "G.711",
+            Codec::G722 => "G.722",
             Codec::G729 => "G.729",
+            Codec::Opus => "Opus",
         }
     }
+
+    /// Banda por chamada, por sentido (IP + UDP + RTP, pacotes de 20 ms, sem VAD).
+    pub fn kbps(self) -> f64 {
+        match self {
+            Codec::G711 | Codec::G722 => 87.2,
+            Codec::G729 => 31.2,
+            Codec::Opus => 40.0,
+        }
+    }
+
+    /// Chamadas simultâneas que o link aguenta, reservando 20% para o resto do tráfego.
+    pub fn simultaneous_calls(self, download_mbps: f64, upload_mbps: f64) -> u32 {
+        let usable_kbps = download_mbps.min(upload_mbps).max(0.0) * 1000.0 * 0.8;
+        (usable_kbps / self.kbps()).floor() as u32
+    }
+}
+
+/// Buffer de jitter recomendado: ~3× o jitter, mínimo 20 ms, em passos de 10 ms (igual à 2.0).
+pub fn jitter_buffer_ms(jitter_ms: f64) -> u32 {
+    ((jitter_ms.max(0.0) * 3.0 / 10.0).ceil() as u32 * 10).max(20)
 }
 
 /// Medição de rede usada na estimativa.
@@ -200,6 +230,14 @@ mod tests {
         let a = estimate(m(40.0, 3.0, 1.0), Codec::G711);
         let b = estimate(m(40.0, 3.0, 1.0), Codec::G729);
         assert!(b.mos < a.mos);
+    }
+
+    #[test]
+    fn calls_and_buffer() {
+        assert_eq!(Codec::G711.simultaneous_calls(100.0, 10.0), 91);
+        assert_eq!(Codec::G729.simultaneous_calls(100.0, 10.0), 256);
+        assert_eq!(jitter_buffer_ms(2.0), 20);
+        assert_eq!(jitter_buffer_ms(12.0), 40);
     }
 
     #[test]

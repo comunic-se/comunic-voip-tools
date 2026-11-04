@@ -3,6 +3,15 @@
 Direção visual da 3.0: a interface como uma linha de voz viva — ondas, pulsos e o caminho da chamada
 (PC → roteador → operadora → servidor SIP). Protótipo navegável: canvas "Comunic - Voip Tools 3.0 — Telas Sinal" no Claude.
 
+## Regras permanentes da interface
+
+Valem até o fim do projeto; qualquer mudança passa por decisão registrada em `docs/DECISOES.md`.
+
+1. **Menu lateral fixo.** O painel da esquerda não rola com o conteúdo: fica sempre visível na altura da janela.
+2. **O menu só faz três coisas:** mostrar os menus, recolher e expandir. Nada de status, versão, tema ou atalhos
+   dentro dele — isso fica na barra superior. Recolhido, mostra só a marca (triângulos) e os ícones, com o nome
+   do menu ao passar o mouse; a escolha fica salva.
+
 ## Marca
 
 Os dois triângulos equiláteros do logo Comunic.se foram mantidos; todas as medidas saem da altura **H** da marca:
