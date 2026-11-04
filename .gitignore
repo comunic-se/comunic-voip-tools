@@ -1,0 +1,38 @@
+# Rust
+/target/
+**/target/
+
+# Node / interface
+node_modules/
+dist/
+.vite/
+app/src-tauri/gen/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ruff_cache/
+.pytest_cache/
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+licencas/
+
+# Capturas, relatórios e logs gerados em testes
+*.pcap
+*.pcapng
+*.etl
+*.log
+relatorio*.html
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
