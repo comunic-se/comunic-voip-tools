@@ -360,3 +360,51 @@ input.input--sm { width: 190px; }
 .delta__tag { padding: 1px 7px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 700; }
 .delta--better .delta__tag { background: var(--ok-bg); }
 .delta--worse .delta__tag { background: var(--crit-bg); }
+
+/* ── Menu VoIP ────────────────────────────────────────────────────────────── */
+.block { display: block; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--space-13) var(--space-21); align-items: end; }
+.form-grid .input { width: 100%; min-width: 0; }
+.form-grid__wide { grid-column: span 2; }
+.form-grid__more { grid-column: 1 / -1; }
+.form-grid__more summary { cursor: pointer; margin-bottom: var(--space-13); }
+.form-grid__actions { display: flex; align-items: flex-end; }
+.field .segmented { align-self: flex-start; }
+@container (max-width: 640px) { .form-grid__wide { grid-column: auto; } }
+.input-group { display: flex; gap: var(--space-5); align-items: center; }
+.input-group .input { flex: 1; }
+.targets__row--sip { grid-template-columns: minmax(120px, 1fr) minmax(200px, 1.618fr) 100px 36px; }
+
+/* Troca de mensagens SIP (ladder) */
+.ladder { display: flex; flex-direction: column; gap: 4px; padding: var(--space-13) var(--space-21); border-radius: var(--radius-13); background: var(--surface-2); border: 1px solid var(--line);
+  position: relative; }
+.ladder__head { display: flex; justify-content: space-between; padding: 0 0 var(--space-8) 72px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); }
+.ladder__msg summary { display: grid; grid-template-columns: 64px 1fr; gap: var(--space-8); align-items: center; cursor: pointer; list-style: none; padding: 3px 0; }
+.ladder__msg summary::-webkit-details-marker { display: none; }
+.ladder__time { font-size: 11.5px; color: var(--text-2); text-align: right; }
+.ladder__arrow { position: relative; height: 28px; display: flex; align-items: center; }
+.ladder__arrow::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px solid var(--accent-line); }
+.ladder__msg--in .ladder__arrow::before { border-color: var(--text-2); }
+.ladder__arrow::after { content: ""; position: absolute; top: calc(50% - 5px); border: 5px solid transparent; }
+.ladder__msg--out .ladder__arrow::after { right: -2px; border-left: 8px solid var(--accent-line); }
+.ladder__msg--in .ladder__arrow::after { left: -2px; border-right: 8px solid var(--text-2); }
+.ladder__label { position: relative; margin: 0 auto; padding: 1px 10px; border-radius: var(--radius-5); background: var(--surface-2); font: 600 12.5px var(--font-mono); }
+.ladder__msg:hover .ladder__label { color: var(--accent-text); }
+.ladder__raw { margin: 4px 0 var(--space-8) 72px; padding: var(--space-13); border-radius: var(--radius-8); background: var(--surface-1); border: 1px solid var(--line);
+  font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+.ladder__note { padding-left: 72px; }
+
+.spark { width: 120px; height: 22px; display: block; }
+.probes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.probe { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: var(--radius-pill); font: 600 12px var(--font-mono); }
+.probe--ok { background: var(--ok-bg); color: var(--ok); }
+.probe--crit { background: var(--crit-bg); color: var(--crit); }
+
+/* Etapas do discador */
+.roadmap { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-13); }
+.roadmap__step { display: flex; gap: var(--space-13); align-items: flex-start; padding: var(--space-13) var(--space-21); border-radius: var(--radius-13); background: var(--surface-2); }
+.roadmap__step p { margin: 0; }
+.roadmap__icon { display: grid; place-items: center; flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-1); color: var(--text-2); }
+.roadmap__step--feito .roadmap__icon { background: var(--ok-bg); color: var(--ok); }
+.roadmap__step--agora { box-shadow: inset 0 0 0 1px var(--glow-line); background: var(--glow); }
+.roadmap__step--agora .roadmap__icon { color: var(--accent-text); }

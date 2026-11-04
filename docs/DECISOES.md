@@ -18,3 +18,7 @@
 | 04/11/2026 | Bufferbloat | Ping ICMP a 1.1.1.1 durante download e upload; nota pelo maior aumento: A+ < 5 ms, A < 30, B < 60, C < 200, D < 400, F acima |
 | 04/11/2026 | Estabilidade | 1 ping/s por destino; queda = 3+ perdas seguidas; pico = mais que o dobro da mediana e +30 ms; gráfico com ~120 barras qualquer que seja a duração |
 | 04/11/2026 | Histórico | Um arquivo JSON por resultado na pasta de dados do app (`historico/`); comparação só entre resultados do mesmo tipo, ignorando diferenças dentro do ruído de medição |
+| 04/11/2026 | Menu VoIP | Abas: Discador · Registro · Qualify · NAT e sessão UDP. Pilha SIP própria em Rust (`crates/core/src/voip`), base comum dos testes e do discador |
+| 04/11/2026 | Discador | Softphone completo, em etapas: 1) base SIP (feita); 2) chamadas com áudio, G.711, DTMF, mudo/espera e qualidade ao vivo; 3) transferência, conferência, vários ramais, histórico/contatos; 4) TLS+SRTP, G.722, Opus; 5) teste de RTP com eco na VPS (Magalu) |
+| 04/11/2026 | Senhas SIP | Nunca gravadas no histórico nem nas preferências do formulário; no discador irão para o cofre do sistema (Windows Credential Manager / Secret Service) |
+| 04/11/2026 | Sessão UDP | Medida por STUN (silêncio de 15 s a 5 min e nova consulta); roteadores que preservam a porta podem esconder a expiração — versão definitiva virá com o servidor de eco na VPS |

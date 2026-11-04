@@ -5,6 +5,7 @@ import { Inicio } from "./pages/Inicio";
 import { EmBreve } from "./pages/EmBreve";
 import { Rede } from "./pages/Rede";
 import { Testes } from "./pages/Testes";
+import { Voip } from "./pages/Voip";
 import { core } from "./lib/core";
 
 type Theme = "escuro" | "claro";
@@ -73,7 +74,7 @@ export function App() {
         )}
         {keep("rede", <Rede />)}
         {keep("testes", <Testes />)}
-        {page === "voip" && <EmBreve titulo="VoIP" fase="Fase 1" itens={["SIP OPTIONS e REGISTER", "Tipo de NAT e expiração da sessão UDP"]} />}
+        {keep("voip", <Voip />)}
         {page === "sessoes" && <EmBreve titulo="Sessões" fase="Fase 2" itens={["Atendimentos por cliente e chamado", "Relatório HTML/PDF"]} />}
       </main>
     </div>

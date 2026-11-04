@@ -11,7 +11,7 @@ Ferramenta única de diagnóstico de rede e VoIP da [Comunic.se](https://comunic
 Em poucos minutos mostra **em qual camada está o problema** — PC/rede local, roteador/NAT, link/operadora
 ou servidor SIP — e gera o relatório para anexar no chamado.
 
-> **Status:** versão 3.0 em desenvolvimento (Fase 1 — Núcleo). Já funcionam: Início (status, saúde, placas, scanner, ping, MTR), Rede (portas, conexões, DNS, rotas, MTU, Wi-Fi) e Testes (ping/MTR livres, estabilidade, velocidade com bufferbloat, SIP ALG e histórico antes × depois). Veja o [roadmap](docs/ROADMAP.md).
+> **Status:** versão 3.0 em desenvolvimento (Fase 1 — Núcleo). Já funcionam: Início (status, saúde, placas, scanner, ping, MTR), Rede (portas, conexões, DNS, rotas, MTU, Wi-Fi) e Testes (ping/MTR livres, estabilidade, velocidade com bufferbloat, SIP ALG e histórico antes × depois) e VoIP (teste de registro, qualify, NAT e sessão UDP; discador em construção). Veja o [roadmap](docs/ROADMAP.md).
 
 ---
 
@@ -49,6 +49,13 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 - **DNS:** registros SIP do domínio (NAPTR, SRV de UDP/TCP/TLS, A) e comparação do DNS do computador com Cloudflare, Google, Quad9 e OpenDNS. Detecta DNS interceptado.
 - **Rotas e MTU:** por onde sai o tráfego para um destino, tabela de rotas e MTU do caminho (PPPoE, túnel/VPN).
 - **Wi-Fi:** redes próximas, ocupação dos canais e o melhor canal para o roteador.
+
+**Já funcionando — VoIP:**
+
+- **Teste de registro:** REGISTER como um telefone, por UDP, TCP ou TLS (SRV automático), com autenticação digest MD5/SHA-256. Explica a resposta em português (senha errada, 403, 404, PABX sem resposta, certificado TLS não confiável, NAT) e mostra a troca de mensagens SIP. Cancela o registro no fim para não "roubar" chamadas do ramal.
+- **Qualify:** SIP OPTIONS contínuo para vários PABX e troncos, com tempo de resposta, perda, jitter e modelo do servidor.
+- **NAT e sessão UDP:** tipo de NAT e por quanto tempo o roteador mantém a porta UDP aberta sem tráfego, com o keep-alive recomendado.
+- **Discador (softphone):** em construção por etapas — chamadas com áudio, recursos de PABX, TLS+SRTP e codecs, teste de mídia.
 
 **Já funcionando — Testes:**
 

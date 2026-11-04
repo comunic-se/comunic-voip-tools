@@ -8,6 +8,7 @@ use comunic_core::net::{
 };
 use comunic_core::quality::{estimate, Codec, Measurement, VoiceQuality};
 use comunic_core::verdict::Finding;
+use comunic_core::voip::{self, qualify, register};
 use comunic_core::Cancel;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -357,4 +358,56 @@ pub async fn history_rename(
 pub async fn history_delete(id: String, app: tauri::AppHandle) -> Result<(), String> {
     let dir = history_dir(&app)?;
     blocking(move || history::delete(&dir, &id)).await?
+}
+
+// ───────────────────────────────────────── VoIP
+
+#[tauri::command]
+pub async fn voip_register(
+    account: voip::Account,
+    expires: Option<u32>,
+    unregister: Option<bool>,
+) -> Result<register::RegisterResult, String> {
+    blocking(move || register::test(&account, expires.unwrap_or(120), unregister.unwrap_or(true))).await
+}
+
+#[tauri::command]
+pub async fn start_qualify(
+    targets: Vec<qualify::QualifyTarget>,
+    interval_ms: Option<u64>,
+    job: String,
+    on_event: Channel<Vec<qualify::QualifyStat>>,
+    jobs: State<'_, Jobs>,
+) -> Result<(), String> {
+    if targets.is_empty() {
+        return Err("Informe ao menos um servidor.".into());
+    }
+    let cancel = jobs.start(&job);
+    let every = Duration::from_millis(interval_ms.unwrap_or(2000).clamp(500, 60_000));
+    let r = blocking(move || {
+        qualify::run(targets, every, &cancel, |s| {
+            let _ = on_event.send(s.to_vec());
+        })
+    })
+    .await;
+    jobs.finish(&job);
+    r
+}
+
+#[tauri::command]
+pub async fn start_udp_session(
+    max_s: u64,
+    job: String,
+    on_event: Channel<stun::SessionEvent>,
+    jobs: State<'_, Jobs>,
+) -> Result<stun::UdpSessionResult, String> {
+    let cancel = jobs.start(&job);
+    let r = blocking(move || {
+        stun::udp_session_test(max_s, &cancel, |e| {
+            let _ = on_event.send(e);
+        })
+    })
+    .await;
+    jobs.finish(&job);
+    r
 }

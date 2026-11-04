@@ -502,7 +502,7 @@ export interface HeuristicResult {
   finding: Finding;
 }
 
-export type HistoryKind = "ping" | "mtr" | "stability" | "speed" | "sipalg";
+export type HistoryKind = "ping" | "mtr" | "stability" | "speed" | "sipalg" | "register" | "qualify" | "udp_session";
 export interface Metric {
   key: string;
   label: string;
@@ -563,4 +563,119 @@ export function duration(s: number) {
   if (s >= 3600) return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`;
   if (s >= 60) return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`;
   return `${s} s`;
+}
+
+// ───────────────────────────────────────── VoIP
+
+export type SipTransport = "udp" | "tcp" | "tls";
+
+export interface SipAccount {
+  server: string;
+  domain: string;
+  user: string;
+  auth_user: string;
+  password: string;
+  transport: SipTransport;
+  display_name: string;
+}
+
+export interface LadderLine {
+  t_ms: number;
+  dir: "out" | "in" | "note";
+  summary: string;
+  raw: string;
+}
+
+export interface RegisterResult {
+  ok: boolean;
+  code: number | null;
+  status: string | null;
+  transport: SipTransport;
+  target: string | null;
+  srv: boolean;
+  agent: string | null;
+  expires: number | null;
+  total_ms: number | null;
+  local: string | null;
+  public: string | null;
+  nat: boolean | null;
+  auth_algorithm: string | null;
+  tls: { verified: boolean; error: string | null } | null;
+  unregistered: boolean | null;
+  ladder: LadderLine[];
+  findings: Finding[];
+}
+
+export interface QualifyTarget {
+  label: string;
+  server: string;
+  transport: SipTransport;
+}
+
+export interface QualifyStat extends QualifyTarget {
+  target: string | null;
+  sent: number;
+  received: number;
+  loss_pct: number;
+  last_ms: number | null;
+  avg_ms: number | null;
+  best_ms: number | null;
+  worst_ms: number | null;
+  jitter_ms: number;
+  status: string | null;
+  agent: string | null;
+  public: string | null;
+  error: string | null;
+  history: (number | null)[];
+  tls_verified: boolean | null;
+}
+
+export type SessionEvent =
+  | { event: "waiting"; idle_s: number; left_s: number; step: number; steps: number }
+  | { event: "probe"; idle_s: number; kept: boolean };
+
+export interface UdpSessionResult {
+  local: string | null;
+  public: string | null;
+  port_preserved: boolean;
+  kept_s: number | null;
+  expired_s: number | null;
+  probes: [number, boolean][];
+  cancelled: boolean;
+  finding: Finding;
+}
+
+export interface NatResult {
+  local: string | null;
+  public: string | null;
+  endpoint_independent: boolean | null;
+  port_preserved: boolean | null;
+  finding: Finding;
+}
+
+export const voip = {
+  register: (account: SipAccount, expires: number, unregister: boolean) =>
+    call<RegisterResult>("voip_register", { account, expires, unregister }),
+  startQualify: (targets: QualifyTarget[], intervalMs: number, job: string, on: (s: QualifyStat[]) => void) =>
+    call<void>("start_qualify", { targets, intervalMs, job, onEvent: channel(on) }),
+  startUdpSession: (maxS: number, job: string, on: (e: SessionEvent) => void) =>
+    call<UdpSessionResult>("start_udp_session", { maxS, job, onEvent: channel(on) }),
+  natType: () => call<NatResult>("nat_type"),
+};
+
+/** Lê/grava preferências de formulário (nunca senhas). */
+export function loadPref<T>(key: string, fallback: T): T {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? { ...fallback, ...JSON.parse(v) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+export function savePref(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* sem armazenamento */
+  }
 }

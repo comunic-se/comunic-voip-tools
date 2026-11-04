@@ -15,4 +15,4 @@ path = "src/main.rs"
 comunic-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }

@@ -7,6 +7,7 @@ use comunic_core::net::{
 };
 use comunic_core::quality::{estimate, Codec, Measurement};
 use comunic_core::verdict::{Finding, Level};
+use comunic_core::voip::{self, qualify, register, Transport};
 use comunic_core::Cancel;
 use serde::Serialize;
 use std::time::Duration;
@@ -48,6 +49,40 @@ enum Command {
         /// PABX/servidor SIP (host ou host:porta) para o teste heurístico
         #[arg(long)]
         pabx: Option<String>,
+    },
+    /// Teste de registro SIP (REGISTER com senha); cancela o registro no fim
+    Register {
+        /// PABX: host[:porta]
+        server: String,
+        /// Ramal
+        user: String,
+        /// Senha (ou variável COMUNIC_SIP_PASSWORD)
+        #[arg(long, env = "COMUNIC_SIP_PASSWORD", default_value = "")]
+        password: String,
+        #[arg(long, default_value = "udp")]
+        transport: String,
+        /// Domínio SIP (padrão: o do servidor)
+        #[arg(long, default_value = "")]
+        domain: String,
+        /// Usuário de autenticação (padrão: o ramal)
+        #[arg(long, default_value = "")]
+        auth_user: String,
+        /// Mantém registrado (não manda Expires: 0 no fim)
+        #[arg(long)]
+        keep: bool,
+    },
+    /// SIP OPTIONS contínuo (qualify) para um ou mais servidores "host[:porta][/tcp|/tls]"
+    Qualify {
+        servers: Vec<String>,
+        /// Rodadas
+        #[arg(short, default_value_t = 10)]
+        c: u64,
+    },
+    /// Por quanto tempo o roteador mantém uma sessão UDP aberta sem tráfego
+    UdpSession {
+        /// Espera máxima em segundos (15 a 300)
+        #[arg(long, default_value_t = 120)]
+        max: u64,
     },
     /// Estabilidade: gateway, DNS e internet (e o PABX) pingados em paralelo
     Stability {
@@ -412,6 +447,102 @@ fn main() {
                 println!("  {:>5}s  {:<12} {} — {}", e.t_s, e.target, e.kind, e.detail);
             }
         }
+        Command::Register { server, user, password, transport, domain, auth_user, keep } => {
+            let acc = voip::Account {
+                server,
+                user,
+                password,
+                domain,
+                auth_user,
+                transport: parse_transport(&transport),
+                ..Default::default()
+            };
+            let r = register::test(&acc, 120, !keep);
+            if json {
+                return print_json(&r);
+            }
+            for l in &r.ladder {
+                let arrow = match l.dir {
+                    "out" => "→",
+                    "in" => "←",
+                    _ => "·",
+                };
+                println!("{:>7} ms  {arrow} {}", br(l.t_ms, 0), l.summary);
+            }
+            println!();
+            r.findings.iter().for_each(finding);
+        }
+        Command::Qualify { servers, c } => {
+            let targets: Vec<qualify::QualifyTarget> = servers
+                .iter()
+                .map(|s| {
+                    let (host, tr) = s.rsplit_once('/').map_or((s.as_str(), "udp"), |(h, t)| (h, t));
+                    qualify::QualifyTarget {
+                        label: host.to_string(),
+                        server: host.to_string(),
+                        transport: parse_transport(tr),
+                    }
+                })
+                .collect();
+            let cancel = Cancel::new();
+            let c2 = cancel.clone();
+            let secs = c * 2;
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(secs));
+                c2.cancel();
+            });
+            let mut last = Vec::new();
+            qualify::run(targets, Duration::from_secs(2), &cancel, |s| {
+                last = s.to_vec();
+                if !json {
+                    let l: Vec<String> = s
+                        .iter()
+                        .map(|q| {
+                            format!(
+                                "{} {}",
+                                q.label,
+                                q.last_ms.map(|m| br(m, 0) + " ms").unwrap_or("—".into())
+                            )
+                        })
+                        .collect();
+                    eprint!("\r{}      ", l.join(" · "));
+                }
+            });
+            if json {
+                return print_json(&last);
+            }
+            eprintln!();
+            for q in &last {
+                println!(
+                    "{:<28} {:<4} {:>6}% perda · média {} ms · {} · {}",
+                    q.label,
+                    q.transport.name(),
+                    br(q.loss_pct, 1),
+                    q.avg_ms.map(|m| br(m, 0)).unwrap_or("—".into()),
+                    q.status.as_deref().or(q.error.as_deref()).unwrap_or("—"),
+                    q.agent.as_deref().unwrap_or("")
+                );
+            }
+        }
+        Command::UdpSession { max } => {
+            let r = stun::udp_session_test(max, &Cancel::new(), |e| {
+                if !json {
+                    match e {
+                        stun::SessionEvent::Waiting { idle_s, left_s, .. } => {
+                            eprint!("\rsilêncio de {idle_s} s… faltam {left_s} s   ")
+                        }
+                        stun::SessionEvent::Probe { idle_s, kept } => {
+                            eprintln!("\r{idle_s} s: {}            ", if kept { "mantida" } else { "CAIU" })
+                        }
+                    }
+                }
+            });
+            if json {
+                return print_json(&r);
+            }
+            println!("Local {} · Público {}", opt(r.local), opt(r.public));
+            finding(&r.finding);
+        }
         Command::Alg { pabx: None } => {
             let r = sipalg::detect();
             if json {
@@ -701,5 +832,13 @@ fn main() {
             finding(&q.finding);
             println!("        Fator R {} · {} · {}", br(q.r_factor, 1), q.label, q.codec.label());
         }
+    }
+}
+
+fn parse_transport(s: &str) -> Transport {
+    match s.to_lowercase().as_str() {
+        "tcp" => Transport::Tcp,
+        "tls" => Transport::Tls,
+        _ => Transport::Udp,
     }
 }

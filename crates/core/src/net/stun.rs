@@ -51,7 +51,7 @@ fn parse(resp: &[u8], txid: &[u8]) -> Option<SocketAddrV4> {
     mapped
 }
 
-fn binding(sock: &UdpSocket, server: &str) -> Option<SocketAddrV4> {
+pub(crate) fn binding(sock: &UdpSocket, server: &str) -> Option<SocketAddrV4> {
     let addr = server.to_socket_addrs().ok()?.find(SocketAddr::is_ipv4)?;
     let req = request();
     let mut buf = [0u8; 512];
@@ -126,6 +126,128 @@ pub fn nat_test() -> NatResult {
         ),
     };
     NatResult { local, public, endpoint_independent: independent, port_preserved: preserved, finding }
+}
+
+// ───────────────────────────────────────── tempo da sessão UDP no NAT
+
+/// Andamento do teste de sessão UDP.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case", tag = "event")]
+pub enum SessionEvent {
+    /// Esperando `idle_s` em silêncio; faltam `left_s`.
+    Waiting { idle_s: u64, left_s: u64, step: usize, steps: usize },
+    /// Resultado de uma espera: `kept` = o mapeamento continuou o mesmo.
+    Probe { idle_s: u64, kept: bool },
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UdpSessionResult {
+    pub local: Option<String>,
+    pub public: Option<String>,
+    /// O roteador mantém a mesma porta local na internet (o teste fica menos conclusivo).
+    pub port_preserved: bool,
+    /// Maior silêncio em que a sessão sobreviveu.
+    pub kept_s: Option<u64>,
+    /// Primeiro silêncio em que a sessão caiu.
+    pub expired_s: Option<u64>,
+    pub probes: Vec<(u64, bool)>,
+    pub cancelled: bool,
+    pub finding: Finding,
+}
+
+/// Mede por quanto tempo o roteador mantém uma "porta" UDP aberta sem tráfego: fica em silêncio
+/// por 15 s, 30 s, 60 s… e pergunta de novo ao STUN se o IP:porta público continua o mesmo.
+/// Se mudou, o roteador esqueceu a sessão — e o PABX deixaria de alcançar o ramal.
+pub fn udp_session_test(
+    max_s: u64,
+    cancel: &crate::Cancel,
+    mut on: impl FnMut(SessionEvent),
+) -> UdpSessionResult {
+    let steps: Vec<u64> =
+        [15, 30, 60, 90, 120, 180, 300].into_iter().filter(|s| *s <= max_s.max(15)).collect();
+    let mut r = UdpSessionResult {
+        local: None,
+        public: None,
+        port_preserved: false,
+        kept_s: None,
+        expired_s: None,
+        probes: vec![],
+        cancelled: false,
+        finding: Finding::new(
+            Level::NoData,
+            "Sessão UDP não medida",
+            "Nenhum servidor STUN respondeu: saída UDP bloqueada ou sem internet.",
+        )
+        .with_action("Libere a saída UDP (ao menos 3478 e 19302) e repita."),
+    };
+    let Ok(sock) = UdpSocket::bind("0.0.0.0:0") else { return r };
+    let _ = sock.set_read_timeout(Some(Duration::from_secs(2)));
+    let Some((server, first)) = SERVERS.iter().find_map(|s| binding(&sock, s).map(|m| (*s, m))) else {
+        return r;
+    };
+    let local = sock.local_addr().ok();
+    r.local = local.map(|l| l.to_string());
+    r.public = Some(first.to_string());
+    r.port_preserved = local.is_some_and(|l| l.port() == first.port());
+    let mut current = first;
+    for (i, &idle) in steps.iter().enumerate() {
+        let end = std::time::Instant::now() + Duration::from_secs(idle);
+        while std::time::Instant::now() < end {
+            if cancel.is_cancelled() {
+                r.cancelled = true;
+                break;
+            }
+            let left = end.saturating_duration_since(std::time::Instant::now()).as_secs();
+            on(SessionEvent::Waiting { idle_s: idle, left_s: left, step: i + 1, steps: steps.len() });
+            std::thread::sleep(
+                Duration::from_millis(500).min(end.saturating_duration_since(std::time::Instant::now())),
+            );
+        }
+        if r.cancelled {
+            break;
+        }
+        let Some(m) = binding(&sock, server) else { break };
+        let kept = m == current;
+        r.probes.push((idle, kept));
+        on(SessionEvent::Probe { idle_s: idle, kept });
+        if kept {
+            r.kept_s = Some(idle);
+        } else {
+            r.expired_s = Some(idle);
+            break;
+        }
+        current = m;
+    }
+    r.finding = match (r.kept_s, r.expired_s) {
+        (_, Some(e)) => {
+            let lo = r.kept_s.unwrap_or(0);
+            let ka = (lo.max(15) / 2).clamp(10, 30);
+            Finding::new(
+                Level::Warning,
+                format!("O roteador fecha a sessão UDP entre {lo} e {e} s"),
+                format!("Depois de {e} s sem tráfego o IP:porta público mudou. Se o ramal ficar esse tempo calado, o PABX deixa de alcançá-lo: chamadas não chegam ou o áudio cai."),
+            )
+            .with_action(format!("Configure keep-alive NAT de {ka} s nos telefones (ou registro a cada {} s), ou aumente o timeout UDP do roteador.", lo.max(20)))
+        }
+        (Some(k), None) if r.cancelled => Finding::new(
+            Level::Ok,
+            format!("Sessão UDP mantida por pelo menos {k} s"),
+            "Teste interrompido antes do fim.",
+        ),
+        (Some(k), None) => Finding::new(
+            Level::Ok,
+            format!("Sessão UDP mantida por {k} s ou mais"),
+            "O roteador segura a porta aberta tempo suficiente para os keep-alives normais (15–30 s).",
+        ),
+        (None, None) if r.cancelled => {
+            Finding::new(Level::NoData, "Teste interrompido", "Nenhuma espera foi concluída.")
+        }
+        (None, None) => r.finding.clone(),
+    };
+    if r.port_preserved && r.expired_s.is_none() && r.kept_s.is_some() {
+        r.finding.detail.push_str(" Obs.: este roteador mantém a mesma porta na internet, então uma sessão que caiu e foi recriada pode não aparecer.");
+    }
+    r
 }
 
 #[cfg(test)]

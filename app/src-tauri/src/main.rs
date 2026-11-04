@@ -42,6 +42,9 @@ fn main() {
             commands::history_get,
             commands::history_rename,
             commands::history_delete,
+            commands::voip_register,
+            commands::start_qualify,
+            commands::start_udp_session,
         ])
         .run(tauri::generate_context!())
         .expect("não foi possível iniciar o Comunic - Voip Tools");

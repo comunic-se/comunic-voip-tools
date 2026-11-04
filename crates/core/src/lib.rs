@@ -10,6 +10,7 @@ pub mod history;
 pub mod net;
 pub mod quality;
 pub mod verdict;
+pub mod voip;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
