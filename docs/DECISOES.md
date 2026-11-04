@@ -10,3 +10,4 @@
 | 04/11/2026 | Distribuição da v1 | Interna e para parceiros |
 | 04/11/2026 | Design | Direção "Sinal" aprovada |
 | 04/11/2026 | Assinatura de código (Windows) | **Não será feita por enquanto.** README e cada Release avisam do SmartScreen. Quando retomada: certificado OV com assinatura em nuvem (~US$ 150–300/ano); o Azure Artifact Signing não atende empresas no Brasil e o EV não traz mais vantagem no SmartScreen. |
+| 04/11/2026 | Marca | Logo Comunic.se reconstruído com proporção áurea (H/φ, H/φ³, H/φ⁴); ícone versão B (com pulso) aprovado. Ver [design/SINAL.md](design/SINAL.md) |

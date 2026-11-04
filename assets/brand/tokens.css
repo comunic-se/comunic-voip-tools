@@ -1,0 +1,64 @@
+/* ==========================================================================
+   Comunic - Voip Tools — tokens de design "Sinal"
+   Base: marca Comunic.se (triângulos #00C4E3 / #00A0E1) + sistema áureo.
+   Tipografia em passos de √φ a partir de 14 px; espaços e cantos em Fibonacci.
+   ========================================================================== */
+:root {
+  /* Marca */
+  --brand-cyan: #00C4E3;
+  --brand-blue: #00A0E1;
+  --brand-ink: #1E1C1C;
+  --brand-gradient: linear-gradient(100deg, #00C4E3, #00A0E1);
+  --on-brand: #04121F;            /* texto sobre o gradiente */
+
+  /* Tipografia */
+  --font-display: "Barlow Condensed", system-ui, sans-serif;  /* títulos e números */
+  --font-brand-light: "Barlow", system-ui, sans-serif;         /* linha "voip tools" */
+  --font-ui: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;      /* IPs, portas, logs */
+  --text-11: 11px;  --text-14: 14px;  --text-18: 18px;  --text-23: 23px;
+  --text-29: 29px;  --text-37: 37px;  --text-46: 46px;
+
+  /* Espaços (Fibonacci) */
+  --space-3: 3px;  --space-5: 5px;  --space-8: 8px;  --space-13: 13px;
+  --space-21: 21px; --space-34: 34px; --space-55: 55px;
+  --sidebar-width: 233px;
+
+  /* Cantos */
+  --radius-5: 5px; --radius-8: 8px; --radius-13: 13px; --radius-21: 21px; --radius-pill: 999px;
+
+  /* Movimento */
+  --motion-fast: 150ms; --motion-base: 200ms; --motion-slow: 250ms;
+  --ease: cubic-bezier(.4, 0, .2, 1);
+
+  /* Proporção para painéis lado a lado: flex φ : 1 */
+  --phi: 1.618;
+}
+
+/* Tema escuro (padrão) */
+:root, [data-theme="escuro"] {
+  --bg: #08111F;  --surface-1: #0D1829;  --surface-2: #12203A;
+  --line: rgba(140, 170, 210, .16);
+  --text: #E7EEF7;  --text-2: #9DAFC6;
+  --accent-text: #3FD6EE;  --accent-line: #00C4E3;
+  --glow: rgba(0, 196, 227, .12);  --glow-line: rgba(0, 196, 227, .35);
+  --ok: #34D399;   --ok-bg: rgba(52, 211, 153, .12);
+  --warn: #FBBF24; --warn-bg: rgba(251, 191, 36, .12);
+  --crit: #FF6B81; --crit-bg: rgba(255, 107, 129, .12);
+}
+
+/* Tema claro */
+[data-theme="claro"] {
+  --bg: #F1F5F9;  --surface-1: #FFFFFF;  --surface-2: #F6F9FC;
+  --line: #E2E8F0;
+  --text: #0F172A;  --text-2: #526075;
+  --accent-text: #0077A8;  --accent-line: #00A0E1;
+  --glow: rgba(0, 160, 225, .10);  --glow-line: rgba(0, 160, 225, .35);
+  --ok: #047857;   --ok-bg: rgba(16, 185, 129, .12);
+  --warn: #B45309; --warn-bg: rgba(245, 158, 11, .14);
+  --crit: #C81E3A; --crit-bg: rgba(225, 29, 72, .09);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms; }
+}

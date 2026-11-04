@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-escuro.svg">
+    <img src="assets/brand/logo-claro.svg" alt="Comunic.se voip tools" width="420">
+  </picture>
+</p>
+
 # Comunic - Voip Tools
 
 Ferramenta única de diagnóstico de rede e VoIP da [Comunic.se](https://comunic.se), para Windows e Linux.
