@@ -732,8 +732,22 @@ export interface MonitorEmail {
   tz_offset_min: number;
 }
 
+export interface PbxConfig {
+  id: string;
+  name: string;
+  group: string;
+  url: string;
+  client_id: string;
+  client_secret: string;
+  insecure_tls: boolean;
+  enabled: boolean;
+  watch: string[];
+  alert_trunks: boolean;
+}
+
 export interface MonitorConfig {
   targets: MonitorTarget[];
+  pbx: PbxConfig[];
   alerts: MonitorAlerts;
   retention_days: number;
 }
@@ -823,3 +837,63 @@ export function since(unixS: number) {
   if (s < 172800) return `há ${Math.floor(s / 3600)} h`;
   return `há ${Math.floor(s / 86400)} dias`;
 }
+
+// ───────────────────────────────────────── Yeastar
+
+export interface PbxExtension {
+  number: string;
+  name: string;
+  presence: string;
+  sip: boolean;
+  sip_ip: string | null;
+  linkus_desktop: boolean;
+  linkus_mobile: boolean;
+  linkus_web: boolean;
+}
+
+export interface PbxTrunk {
+  id: number;
+  name: string;
+  kind: string;
+  host: string;
+  status: number;
+  label: string;
+  bad: boolean;
+}
+
+export interface PbxSystem {
+  device_name: string;
+  model_name: string;
+  sn: string;
+  firmware_version: string;
+  up_time: number;
+}
+
+export interface PbxView {
+  id: string;
+  name: string;
+  group: string;
+  url: string;
+  enabled: boolean;
+  status: Level;
+  reason: string;
+  error: string | null;
+  live: boolean;
+  system: PbxSystem | null;
+  extensions: PbxExtension[];
+  trunks: PbxTrunk[];
+  watch: string[];
+  ext_total: number;
+  ext_online: number;
+  sip_online: number;
+  trunks_bad: number;
+  last_poll: number | null;
+  since: number;
+}
+
+export const yeastar = {
+  status: () => call<PbxView[]>("pbx_status"),
+  refresh: (id: string) => call<void>("pbx_refresh", { id }),
+  test: (p: { id: string | null; url: string; clientId: string; clientSecret: string; insecureTls: boolean }) =>
+    call<{ system: PbxSystem; extensions: number; trunks: number; base_url: string }>("pbx_test", p),
+};

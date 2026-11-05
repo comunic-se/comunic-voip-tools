@@ -102,6 +102,9 @@ fn main() {
             monitor::monitor_test_notification,
             monitor::app_prefs,
             monitor::app_set_prefs,
+            monitor::pbx_status,
+            monitor::pbx_refresh,
+            monitor::pbx_test,
         ])
         .run(tauri::generate_context!())
         .expect("não foi possível iniciar o Comunic - Voip Tools");

@@ -73,7 +73,14 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 - **Histórico:** 48 h de medições detalhadas e 30 dias de resumo por hora e eventos (SQLite), com gráfico e disponibilidade por item. Importa lista colada do Excel.
 - **Bandeja do sistema:** ao fechar a janela o app continua perto do relógio, com um ponto verde/amarelo/vermelho no ícone; pode iniciar junto com o Windows.
 
-**A caminho:** discador (softphone), captura SIP/RTP, sessões e relatórios — ver o [roadmap](docs/ROADMAP.md).
+**Já funcionando — Yeastar (P-Series pela API):**
+
+- Vários PABX de clientes (Software, Appliance e Cloud Edition), com Client ID/Secret guardados só no computador.
+- Troncos e ramais ao vivo pelo WebSocket de eventos da Yeastar (registro de ramal 30007 e de tronco 30010), com consulta completa a cada minuto: estado de cada tronco, telefone SIP registrado (IP), Linkus desktop/celular/web e presença.
+- Alertas pelos mesmos canais do Monitor: tronco caiu/normalizou, ramal vigiado (★) desregistrou, API sem resposta ou credencial recusada.
+- MTR em um clique até o servidor de cada tronco.
+
+**A caminho:** discador (softphone), captura SIP/RTP e relatórios — ver o [roadmap](docs/ROADMAP.md).
 
 Substitui: Advanced IP Scanner, WinMTR, SIP ALG Detector, ping, ipconfig, netstat, nc/nmap, Wireshark/tcpdump e speedtest.
 

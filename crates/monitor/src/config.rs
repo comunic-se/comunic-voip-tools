@@ -14,6 +14,10 @@ pub const MASK: &str = "••••••";
 /// Chave da senha do SMTP em `secrets.json`.
 const SMTP_KEY: &str = "_smtp";
 
+fn pbx_key(id: &str) -> String {
+    format!("pbx:{id}")
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CheckSpec {
@@ -311,10 +315,39 @@ impl Default for Alerts {
     }
 }
 
+/// PABX Yeastar P-Series acompanhado pela API.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pbx {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub group: String,
+    /// "pabx.cliente.com.br", "https://10.0.0.5:8088"…
+    pub url: String,
+    pub client_id: String,
+    /// Fica em `secrets.json`.
+    #[serde(default)]
+    pub client_secret: String,
+    /// Aceitar o certificado próprio (autoassinado) do PABX.
+    #[serde(default)]
+    pub insecure_tls: bool,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Ramais cujo telefone SIP deve alertar quando desregistrar.
+    #[serde(default)]
+    pub watch: Vec<String>,
+    /// Alertar queda de tronco.
+    #[serde(default = "yes")]
+    pub alert_trunks: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
     pub targets: Vec<Target>,
+    #[serde(default)]
+    pub pbx: Vec<Pbx>,
     #[serde(default)]
     pub alerts: Alerts,
     #[serde(default = "thirty")]
@@ -327,7 +360,7 @@ fn thirty() -> u32 {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { targets: Vec::new(), alerts: Alerts::default(), retention_days: 30 }
+        Self { targets: Vec::new(), pbx: Vec::new(), alerts: Alerts::default(), retention_days: 30 }
     }
 }
 
@@ -352,6 +385,9 @@ impl Config {
             }
         }
         c.alerts.email.password = secrets.get(SMTP_KEY).cloned().unwrap_or_default();
+        for p in &mut c.pbx {
+            p.client_secret = secrets.get(&pbx_key(&p.id)).cloned().unwrap_or_default();
+        }
         c
     }
 
@@ -365,6 +401,12 @@ impl Config {
                 if !password.is_empty() {
                     secrets.insert(t.id.clone(), std::mem::take(password));
                 }
+            }
+        }
+        for p in &mut public.pbx {
+            let s = std::mem::take(&mut p.client_secret);
+            if !s.is_empty() {
+                secrets.insert(pbx_key(&p.id), s);
             }
         }
         let smtp = std::mem::take(&mut public.alerts.email.password);
@@ -394,6 +436,11 @@ impl Config {
         if !c.alerts.email.password.is_empty() {
             c.alerts.email.password = MASK.into();
         }
+        for p in &mut c.pbx {
+            if !p.client_secret.is_empty() {
+                p.client_secret = MASK.into();
+            }
+        }
         c
     }
 
@@ -416,6 +463,40 @@ impl Config {
             *s = s.trim().to_string();
         }
         new.alerts.email.validate()?;
+        if new.pbx.len() > 100 {
+            return Err("Máximo de 100 PABX.".into());
+        }
+        for p in &mut new.pbx {
+            p.name = p.name.trim().to_string();
+            p.url = p.url.trim().to_string();
+            p.client_id = p.client_id.trim().to_string();
+            if p.url.is_empty() {
+                return Err(format!("{}: informe o endereço do PABX.", p.name));
+            }
+            if p.name.is_empty() {
+                p.name = p.url.clone();
+            }
+            if p.client_id.is_empty() {
+                return Err(format!("{}: informe o Client ID (Integrações → API no PABX).", p.name));
+            }
+            if p.id.is_empty() || !p.id.chars().all(|c| c.is_ascii_alphanumeric()) {
+                p.id = format!("p{}", comunic_core::net::sip::rand_token(10));
+            }
+            if p.client_secret == MASK {
+                p.client_secret = old
+                    .pbx
+                    .iter()
+                    .find(|o| o.id == p.id)
+                    .map(|o| o.client_secret.clone())
+                    .unwrap_or_default();
+            }
+            if p.client_secret.is_empty() {
+                return Err(format!("{}: informe o Client Secret.", p.name));
+            }
+            p.watch = p.watch.iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
+            p.watch.sort();
+            p.watch.dedup();
+        }
         if new.targets.len() > 200 {
             return Err("Máximo de 200 itens monitorados.".into());
         }

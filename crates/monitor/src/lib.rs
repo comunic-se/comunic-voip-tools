@@ -6,6 +6,8 @@ pub mod alerts;
 pub mod checks;
 pub mod config;
 pub mod engine;
+pub mod pbx;
 pub mod store;
+pub mod yeastar;
 
 pub use engine::{EventHook, Monitor};

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use comunic_core::verdict::Level;
 
+use crate::alerts::Subject;
 use crate::checks::{self, Memory, Outcome};
 use crate::config::{Alerts, Config, Target};
 use crate::store::{Event, Store, Summary};
@@ -22,7 +23,7 @@ pub fn now() -> i64 {
 }
 
 /// Chamado a cada evento (o app mostra a notificação e atualiza a bandeja).
-pub type EventHook = Box<dyn Fn(&Target, &Event) + Send + Sync>;
+pub type EventHook = Box<dyn Fn(&Subject, &Event) + Send + Sync>;
 
 struct State {
     status: Level,
@@ -175,8 +176,10 @@ pub struct Monitor {
     states: Mutex<HashMap<String, State>>,
     running: AtomicUsize,
     stop: AtomicBool,
-    alerts_tx: Mutex<mpsc::Sender<(Target, Event)>>,
+    alerts_tx: Mutex<mpsc::Sender<(Subject, Event)>>,
     hook: RwLock<Option<EventHook>>,
+    /// PABX Yeastar acompanhados pela API.
+    pub pbx: crate::pbx::Manager,
 }
 
 pub fn hostname() -> String {
@@ -206,7 +209,9 @@ impl Monitor {
             stop: AtomicBool::new(false),
             alerts_tx: Mutex::new(tx),
             hook: RwLock::new(None),
+            pbx: crate::pbx::Manager::default(),
         });
+        m.pbx.sync(&m.config().pbx, Arc::downgrade(&m));
         let me = Arc::clone(&m);
         std::thread::Builder::new()
             .name("monitor-alerts".into())
@@ -222,6 +227,12 @@ impl Monitor {
 
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.pbx.stop_all();
+    }
+
+    /// Situação de cada PABX Yeastar.
+    pub fn pbx_views(&self) -> Vec<crate::pbx::PbxView> {
+        self.pbx.views(&self.config().pbx)
     }
 
     /// Registra quem recebe cada evento (notificação do app).
@@ -230,7 +241,7 @@ impl Monitor {
     }
 
     /// Webhook na hora; e-mail agrupando o que acontecer em 20 s.
-    fn alert_loop(&self, rx: mpsc::Receiver<(Target, Event)>) {
+    fn alert_loop(&self, rx: mpsc::Receiver<(Subject, Event)>) {
         while let Ok(first) = rx.recv() {
             let mut batch = vec![first];
             let end = Instant::now() + Duration::from_secs(20);
@@ -262,7 +273,7 @@ impl Monitor {
         }
     }
 
-    fn webhook(&self, a: &Alerts, t: &Target, e: &Event) {
+    fn webhook(&self, a: &Alerts, t: &Subject, e: &Event) {
         if a.webhook_url.is_empty() {
             return;
         }
@@ -369,6 +380,13 @@ impl Monitor {
         self.cfg.read().unwrap().clone()
     }
 
+    /// Salva a configuração e religa os acompanhamentos de PABX.
+    pub fn apply_config(self: &Arc<Self>, new: Config) -> Result<Config, String> {
+        let c = self.set_config(new)?;
+        self.pbx.sync(&c.pbx, Arc::downgrade(self));
+        Ok(c)
+    }
+
     pub fn set_config(&self, new: Config) -> Result<Config, String> {
         let old = self.config();
         let c = Config::accept(new, &old)?;
@@ -401,6 +419,7 @@ impl Monitor {
                 let keep: Vec<String> = cfg.targets.iter().map(|t| t.id.clone()).collect();
                 let mut keep = keep;
                 keep.push("_monitor".into());
+                keep.extend(cfg.pbx.iter().map(|p| format!("pbx:{}", p.id)));
                 self.store.prune(now(), cfg.retention_days, &keep);
             }
             self.maybe_report(&cfg);
@@ -457,18 +476,25 @@ impl Monitor {
                 ),
             });
         }
+        let subject = Subject::from(&t);
         for e in events {
-            let ev = self.store.add_event(&t.id, ts, e.level, e.kind, &e.title, &e.detail);
-            if alerts.warnings || e.level != Level::Warning || e.kind == "improved" {
-                if let Some(h) = self.hook.read().unwrap().as_ref() {
-                    h(&t, &ev);
-                }
-                let _ = self.alerts_tx.lock().unwrap().send((t.clone(), ev));
-            }
+            self.emit(&subject, ts, e.level, e.kind, &e.title, &e.detail);
         }
     }
 
-    pub fn payload(&self, t: &Target, e: &Event) -> serde_json::Value {
+    /// Grava o evento e dispara notificação, webhook e e-mail (respeitando "avisar atenção").
+    pub fn emit(&self, s: &Subject, ts: i64, level: Level, kind: &str, title: &str, detail: &str) {
+        let ev = self.store.add_event(&s.id, ts, level, kind, title, detail);
+        let alerts = self.config().alerts;
+        if alerts.warnings || level != Level::Warning || kind == "improved" {
+            if let Some(h) = self.hook.read().unwrap().as_ref() {
+                h(s, &ev);
+            }
+            let _ = self.alerts_tx.lock().unwrap().send((s.clone(), ev));
+        }
+    }
+
+    pub fn payload(&self, t: &Subject, e: &Event) -> serde_json::Value {
         crate::alerts::payload(&self.host, t, e)
     }
 

@@ -77,7 +77,8 @@ Substitui as 9 ferramentas usadas hoje e acrescenta o veredito em português cla
 | NAT | Tipo de NAT, preservação de porta, expiração da sessão UDP | 1.0 |
 | Portas e conexões | TCP/UDP/TLS, faixas, conexões por processo | 1.0 |
 | Velocidade | Download, upload, latência sob carga, chamadas suportadas | 1.0 |
-| Relatório e sessões | Sessão por atendimento; HTML/PDF | 1.0 |
+| Yeastar | P-Series pela API: troncos, ramais e alertas ao vivo (substitui o menu Sessões) | 1.0 |
+| Relatórios | HTML/PDF dos testes e do Monitor | 1.x |
 | Teste RTP | Voz simulada ida e volta: perda, jitter, ordem, MOS por sentido | 1.1 |
 | DSCP/QoS | Marcação EF (46) chega ao servidor? | 1.1 |
 | Captura e análise | Diagrama de chamada, qualidade por fluxo RTP, ouvir G.711 | 1.1 |
@@ -96,7 +97,7 @@ PC → roteador → operadora → servidor SIP como elemento central; movimento 
 Princípios: veredito antes do dado · um clique para começar · nada bloqueia · tudo ao vivo · paleta de comandos
 (Ctrl+K) · cada atendimento é uma sessão · linguagem do técnico.
 
-Navegação: Início · Monitor · Rede · Testes · VoIP · Sessões.
+Navegação: Início · Monitor · Rede · Testes · VoIP · Yeastar.
 
 Fluxos: diagnóstico guiado · problema intermitente (monitor 24/7) · investigar uma chamada (captura) · primeiro uso.
 
@@ -106,7 +107,7 @@ Fluxos: diagnóstico guiado · problema intermitente (monitor 24/7) · investiga
 | --- | --- | --- | --- |
 | 0 — Fundação | 2 semanas | Repositório, CI, esqueleto Tauri + motor; telas do design "Sinal" | Telas e stack aprovadas |
 | 1 — Núcleo | 5 semanas | Motor Rust com tudo da 2.0 + REGISTER e expiração de NAT; CLI completa | CLI faz tudo o que a 2.0 faz, em Windows e Linux |
-| 2 — Interface | 5 semanas | Início, Monitor, Rede, Testes, VoIP, Sessões; serviço; relatórios | Beta interna aprovada pelos técnicos |
+| 2 — Interface | 5 semanas | Início, Monitor, Rede, Testes, VoIP, Yeastar; serviço; relatórios | Beta interna aprovada pelos técnicos |
 | 3 — Lançamento v1.0 | 2 semanas | Instaladores, atualização automática, licenças, servidor de testes, documentação | v1.0 em uso no suporte |
 | 4 — VoIP profundo (v1.1/v1.2) | 4–6 semanas | RTP, DSCP, captura com diagrama, chamada de teste | Base genérica estável |
 | 5 — Módulo Yeastar (v2) | a definir | Perfis, checklist, integração por API | — |

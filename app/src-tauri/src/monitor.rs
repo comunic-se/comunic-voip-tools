@@ -67,14 +67,16 @@ pub fn boot(app: &AppHandle) {
 
 /// Resumo para a bandeja: (pior nível, texto). `None` = nada monitorado.
 pub fn summary(app: &AppHandle) -> Option<(Level, String)> {
-    let s = running(app)?.status();
-    let on: Vec<_> = s.targets.iter().filter(|t| t.enabled).collect();
+    let m = running(app)?;
+    let s = m.status();
+    let mut on: Vec<Level> = s.targets.iter().filter(|t| t.enabled).map(|t| t.status).collect();
+    on.extend(m.pbx_views().iter().filter(|p| p.enabled).map(|p| p.status));
     if on.is_empty() {
         return None;
     }
-    let crit = on.iter().filter(|t| t.status == Level::Critical).count();
-    let warn = on.iter().filter(|t| t.status == Level::Warning).count();
-    let worst = on.iter().map(|t| t.status).max().unwrap_or(Level::NoData);
+    let crit = on.iter().filter(|l| **l == Level::Critical).count();
+    let warn = on.iter().filter(|l| **l == Level::Warning).count();
+    let worst = on.iter().copied().max().unwrap_or(Level::NoData);
     let n = on.len();
     let text = match (crit, warn) {
         (0, 0) => format!("Monitor: {n} {} OK", if n == 1 { "item" } else { "itens" }),
@@ -104,7 +106,7 @@ pub async fn monitor_config(app: AppHandle) -> Result<Config, String> {
 #[tauri::command]
 pub async fn monitor_save_config(app: AppHandle, config: Config) -> Result<Config, String> {
     blocking(move || {
-        let c = get(&app)?.set_config(config)?.masked();
+        let c = get(&app)?.apply_config(config)?.masked();
         crate::tray::refresh(&app);
         Ok(c)
     })
@@ -149,7 +151,7 @@ pub async fn monitor_check_now(app: AppHandle, target: String) -> Result<(), Str
     .await
 }
 
-fn test_event(title: &str) -> (comunic_monitor::config::Target, Event) {
+fn test_event(title: &str) -> (comunic_monitor::alerts::Subject, Event) {
     let t = comunic_monitor::config::Target {
         id: "teste".into(),
         name: "Teste do Comunic - Voip Tools".into(),
@@ -168,7 +170,7 @@ fn test_event(title: &str) -> (comunic_monitor::config::Target, Event) {
         title: title.into(),
         detail: "Mensagem de teste do Monitor. Se chegou, os alertas estão funcionando.".into(),
     };
-    (t, e)
+    ((&t).into(), e)
 }
 
 #[derive(Serialize)]
@@ -283,4 +285,58 @@ pub fn app_set_prefs(app: AppHandle, close_to_tray: bool, autostart: bool) -> Re
     p.autostart = autostart;
     save_prefs(&app, &p)?;
     Ok(p)
+}
+
+// ───────────────────────────────────────── Yeastar
+
+#[tauri::command]
+pub async fn pbx_status(app: AppHandle) -> Result<Vec<comunic_monitor::pbx::PbxView>, String> {
+    blocking(move || Ok(get(&app)?.pbx_views())).await
+}
+
+#[tauri::command]
+pub async fn pbx_refresh(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(move || {
+        get(&app)?.pbx.refresh(&id);
+        Ok(())
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct PbxTest {
+    pub system: comunic_monitor::yeastar::SystemInfo,
+    pub extensions: usize,
+    pub trunks: usize,
+    pub base_url: String,
+}
+
+/// Testa endereço e credenciais antes de salvar. Secret mascarado = usa o já salvo.
+#[tauri::command]
+pub async fn pbx_test(
+    app: AppHandle,
+    id: Option<String>,
+    url: String,
+    client_id: String,
+    client_secret: String,
+    insecure_tls: bool,
+) -> Result<PbxTest, String> {
+    blocking(move || {
+        let mut secret = client_secret;
+        if secret == comunic_monitor::config::MASK {
+            let cfg = get(&app)?.config();
+            secret = cfg
+                .pbx
+                .iter()
+                .find(|p| Some(&p.id) == id.as_ref())
+                .map(|p| p.client_secret.clone())
+                .unwrap_or_default();
+        }
+        let mut c = comunic_monitor::yeastar::Client::new(&url, &client_id, &secret, insecure_tls);
+        let system = c.system().map_err(|e| e.to_string())?;
+        let trunks = c.trunks().map_err(|e| e.to_string())?.len();
+        let extensions = c.extensions().map_err(|e| e.to_string())?.len();
+        Ok(PbxTest { system, extensions, trunks, base_url: c.base.clone() })
+    })
+    .await
 }

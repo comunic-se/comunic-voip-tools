@@ -2,10 +2,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Moon, Search, Sun } from "lucide-react";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { Inicio } from "./pages/Inicio";
-import { EmBreve } from "./pages/EmBreve";
 import { Rede } from "./pages/Rede";
 import { Testes } from "./pages/Testes";
 import { Voip } from "./pages/Voip";
+import { Yeastar } from "./pages/Yeastar";
 import { Monitor } from "./pages/Monitor";
 import { core } from "./lib/core";
 
@@ -80,7 +80,7 @@ export function App() {
         {keep("rede", <Rede />)}
         {keep("testes", <Testes />)}
         {keep("voip", <Voip />)}
-        {page === "sessoes" && <EmBreve titulo="Sessões" fase="Fase 2" itens={["Atendimentos por cliente e chamado", "Relatório HTML/PDF"]} />}
+        {keep("yeastar", <Yeastar active={page === "yeastar"} />)}
       </main>
     </div>
   );

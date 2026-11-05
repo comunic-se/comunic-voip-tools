@@ -482,3 +482,32 @@ input.input--sm { width: 190px; }
 .settings-block p { margin: 0; }
 .textarea { height: auto; padding: var(--space-13); resize: vertical; line-height: 1.5; width: 100%; }
 code { font-family: var(--font-mono); font-size: .9em; padding: 1px 5px; border-radius: 4px; background: var(--surface-2); }
+
+/* ── Yeastar ──────────────────────────────────────────────────────────────── */
+.pbx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--space-13); }
+.pbx-card { display: flex; flex-direction: column; gap: var(--space-13); padding: var(--space-21); text-align: left; cursor: pointer;
+  border-radius: var(--radius-21); background: var(--surface-1); border: 1px solid var(--line); border-top: 3px solid var(--line);
+  transition: border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); }
+.pbx-card:hover { box-shadow: 0 0 0 1px var(--glow-line); }
+.pbx-card.is-selected { box-shadow: 0 0 0 3px var(--glow); border-color: var(--accent-line); }
+.pbx-card--ok { border-top-color: var(--ok); }
+.pbx-card--warning { border-top-color: var(--warn); }
+.pbx-card--critical { border-top-color: var(--crit); }
+.pbx-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-8); }
+.pbx-card__titles { display: flex; flex-direction: column; min-width: 0; }
+.pbx-card__titles .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pbx-card__stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-8); }
+.pbx-card__stats > span { display: flex; flex-direction: column; gap: 2px; }
+.pbx-card__num { font-family: var(--font-display); font-weight: 700; font-size: var(--text-23); line-height: 1.1; }
+.pbx-card__foot { display: flex; align-items: center; gap: var(--space-8); min-height: 18px; overflow: hidden; }
+.pbx-card__foot > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row--bad td { background: var(--crit-bg); }
+.star { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--line); cursor: pointer; }
+.star:hover { color: var(--text-2); }
+.star--on { color: var(--warn); }
+.star--on svg { fill: currentColor; }
+.reg { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 13px; }
+.reg--on { color: var(--ok); }
+.event-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-8); }
+.event-list li { display: flex; align-items: center; gap: var(--space-13); padding: var(--space-8) var(--space-13); border-radius: var(--radius-8); background: var(--surface-2); font-size: 13.5px; }
+.steps-list { margin: 0; padding-left: var(--space-21); display: flex; flex-direction: column; gap: var(--space-8); }

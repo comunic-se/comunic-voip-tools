@@ -8,7 +8,29 @@ use comunic_core::verdict::Level;
 use crate::config::Target;
 use crate::store::Event;
 
-pub fn payload(host: &str, t: &Target, e: &Event) -> serde_json::Value {
+/// Quem gerou o alerta: um item do Monitor ou um PABX Yeastar.
+#[derive(Debug, Clone)]
+pub struct Subject {
+    pub id: String,
+    pub name: String,
+    pub group: String,
+    pub kind: String,
+    pub address: String,
+}
+
+impl From<&Target> for Subject {
+    fn from(t: &Target) -> Self {
+        Subject {
+            id: t.id.clone(),
+            name: t.name.clone(),
+            group: t.group.clone(),
+            kind: t.check.kind().into(),
+            address: t.check.address(),
+        }
+    }
+}
+
+pub fn payload(host: &str, t: &Subject, e: &Event) -> serde_json::Value {
     let icon = match (e.level, e.kind.as_str()) {
         (_, "recovered") => "🟢",
         (Level::Critical, _) => "🔴",
@@ -31,8 +53,8 @@ pub fn payload(host: &str, t: &Target, e: &Event) -> serde_json::Value {
             "id": t.id,
             "name": t.name,
             "group": t.group,
-            "kind": t.check.kind(),
-            "address": t.check.address(),
+            "kind": t.kind,
+            "address": t.address,
         },
     })
 }
@@ -122,7 +144,7 @@ pub fn send_email(cfg: &Email, subject: &str, text: &str, html: &str) -> Result<
 }
 
 /// Um e-mail com vários eventos juntos (para não lotar a caixa numa queda geral).
-pub fn events_email(host: &str, items: &[(Target, Event)], tz_offset_min: i32) -> (String, String, String) {
+pub fn events_email(host: &str, items: &[(Subject, Event)], tz_offset_min: i32) -> (String, String, String) {
     let worst = items.iter().map(|(_, e)| e.level).max().unwrap_or(Level::Ok);
     let icon = match worst {
         Level::Critical => "🔴",
@@ -138,13 +160,7 @@ pub fn events_email(host: &str, items: &[(Target, Event)], tz_offset_min: i32) -
     let mut rows = String::new();
     for (t, e) in items {
         let when = fmt_time_tz(e.ts, tz_offset_min);
-        text.push_str(&format!(
-            "• {when}  {} — {}\n  {} ({})\n",
-            e.title,
-            e.detail,
-            t.check.address(),
-            t.group
-        ));
+        text.push_str(&format!("• {when}  {} — {}\n  {} ({})\n", e.title, e.detail, t.address, t.group));
         rows.push_str(&format!(
             "<tr><td style=\"padding:8px 10px;border-bottom:1px solid #E3E8EF;white-space:nowrap;color:#5B6B82\">{when}</td>\
              <td style=\"padding:8px 10px;border-bottom:1px solid #E3E8EF\"><span style=\"display:inline-block;width:9px;height:9px;border-radius:50%;background:{}\"></span> \
@@ -153,7 +169,7 @@ pub fn events_email(host: &str, items: &[(Target, Event)], tz_offset_min: i32) -
             dot(e.level),
             esc(&e.title),
             esc(&e.detail),
-            esc(&t.check.address())
+            esc(&t.address)
         ));
     }
     let html = wrap(
@@ -228,7 +244,7 @@ mod tests {
             title: "PABX caiu".into(),
             detail: "sem <resposta>".into(),
         };
-        let (s, txt, html) = events_email("NOTE", &[(t, e)], -180);
+        let (s, txt, html) = events_email("NOTE", &[(Subject::from(&t), e)], -180);
         assert!(s.starts_with("🔴 PABX caiu"));
         assert!(txt.contains("10.0.0.1"));
         assert!(html.contains("sem &lt;resposta&gt;"));

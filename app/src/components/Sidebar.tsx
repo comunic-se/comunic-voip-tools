@@ -1,9 +1,9 @@
 // Menu lateral: fixo na tela (não rola com o conteúdo), só recolhe/expande e mostra os menus.
 // Regra do projeto — ver docs/design/SINAL.md.
-import { Activity, ChevronsLeft, ChevronsRight, Folder, Gauge, House, Network, Phone, type LucideIcon } from "lucide-react";
+import { Activity, ChevronsLeft, ChevronsRight, Gauge, House, Network, Phone, Server, type LucideIcon } from "lucide-react";
 import { Logo } from "./Logo";
 
-export type Page = "inicio" | "monitor" | "rede" | "testes" | "voip" | "sessoes";
+export type Page = "inicio" | "monitor" | "rede" | "testes" | "voip" | "yeastar";
 
 const items: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "inicio", label: "Início", icon: House },
@@ -11,7 +11,7 @@ const items: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "rede", label: "Rede", icon: Network },
   { id: "testes", label: "Testes", icon: Gauge },
   { id: "voip", label: "VoIP", icon: Phone },
-  { id: "sessoes", label: "Sessões", icon: Folder },
+  { id: "yeastar", label: "Yeastar", icon: Server },
 ];
 
 interface Props {
