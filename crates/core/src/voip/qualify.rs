@@ -64,8 +64,9 @@ impl QualifyStat {
     }
 }
 
-/// Um OPTIONS e a resposta final. `Err` = sem resposta ou falha de conexão.
-fn probe(
+/// Um OPTIONS e a resposta final: (ms, status, agente, como o servidor nos vê).
+/// `Err` = sem resposta ou falha de conexão.
+pub fn probe(
     conn: &mut Conn,
     host: &str,
     timeout: Duration,

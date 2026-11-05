@@ -65,7 +65,15 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 - **SIP ALG:** conclusivo com o Servidor Comunic (mostra o que foi reescrito) e heurístico contra o PABX do cliente.
 - **Histórico antes × depois:** salve resultados com um nome e compare dois do mesmo tipo, com o que melhorou e o que piorou.
 
-**A caminho:** Monitor 24/7, SIP (OPTIONS/REGISTER), NAT e expiração de sessão UDP, captura SIP/RTP, sessões e relatórios — ver o [roadmap](docs/ROADMAP.md).
+**Já funcionando — Monitor:**
+
+- **O que vigia:** hosts por ping (latência, perda, jitter, MOS), PABX e troncos por SIP OPTIONS, registro de um ramal de teste, portas TCP/TLS (com validade do certificado), sites e APIs (HTTP) e o link de internet (troca de IP público, velocidade e bufferbloat agendados).
+- **Sem alarme falso:** só avisa depois de N falhas seguidas (padrão 3) e só normaliza depois de N verificações boas.
+- **Alertas:** notificação do Windows/Linux, webhook em JSON para o n8n (texto pronto para WhatsApp/Telegram) e e-mail por SMTP — vários eventos ao mesmo tempo viram um e-mail só — com relatório diário opcional.
+- **Histórico:** 48 h de medições detalhadas e 30 dias de resumo por hora e eventos (SQLite), com gráfico e disponibilidade por item. Importa lista colada do Excel.
+- **Bandeja do sistema:** ao fechar a janela o app continua perto do relógio, com um ponto verde/amarelo/vermelho no ícone; pode iniciar junto com o Windows.
+
+**A caminho:** discador (softphone), captura SIP/RTP, sessões e relatórios — ver o [roadmap](docs/ROADMAP.md).
 
 Substitui: Advanced IP Scanner, WinMTR, SIP ALG Detector, ping, ipconfig, netstat, nc/nmap, Wireshark/tcpdump e speedtest.
 
@@ -73,8 +81,8 @@ Substitui: Advanced IP Scanner, WinMTR, SIP ALG Detector, ping, ipconfig, netsta
 
 ```
 crates/
-  core/         motor de diagnóstico (Rust) — todos os testes e regras
-  service/      serviço em segundo plano (Windows Service / systemd)
+  core/         motor de diagnóstico (Rust) — todos os testes, pilha SIP e regras
+  monitor/      monitor 24/7: agendamento, histórico (SQLite) e alertas
   cli/          linha de comando
   probe/        servidor de testes da Comunic (VPS Magalu Cloud)
 app/            interface desktop (Tauri 2 + React + TypeScript)

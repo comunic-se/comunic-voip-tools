@@ -2,11 +2,57 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod monitor;
+mod tray;
+
+use tauri::{Manager, WindowEvent};
 
 fn main() {
+    // Iniciado junto com o sistema: fica só na bandeja.
+    let minimized = std::env::args().any(|a| a == "--minimized");
     tauri::Builder::default()
+        // Abrir de novo com o app na bandeja só traz a janela para frente.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show(app)))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .manage(commands::Jobs::default())
+        .manage(monitor::MonitorState::default())
+        .setup(move |app| {
+            // Sem bandeja (alguns Linux sem AppIndicator): o app funciona normalmente, só não fica na bandeja.
+            if let Err(e) = tray::setup(app.handle()) {
+                eprintln!("bandeja indisponível: {e}");
+            }
+            monitor::boot(app.handle());
+            if !minimized || !tray::available(app.handle()) {
+                tray::show(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                let app = w.app_handle();
+                let mut p = monitor::prefs(app);
+                if p.close_to_tray && tray::available(app) {
+                    api.prevent_close();
+                    let _ = w.hide();
+                    if !p.tray_hint_shown {
+                        p.tray_hint_shown = true;
+                        let _ = monitor::save_prefs(app, &p);
+                        use tauri_plugin_notification::NotificationExt;
+                        let _ = app
+                            .notification()
+                            .builder()
+                            .title("O Comunic - Voip Tools continua na bandeja")
+                            .body("O Monitor segue vigiando. Para sair de vez, use o ícone perto do relógio → Sair.")
+                            .show();
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::engine_version,
             commands::estimate_mos,
@@ -45,6 +91,17 @@ fn main() {
             commands::voip_register,
             commands::start_qualify,
             commands::start_udp_session,
+            monitor::monitor_status,
+            monitor::monitor_config,
+            monitor::monitor_save_config,
+            monitor::monitor_series,
+            monitor::monitor_events,
+            monitor::monitor_check_now,
+            monitor::monitor_webhook_test,
+            monitor::monitor_email_test,
+            monitor::monitor_test_notification,
+            monitor::app_prefs,
+            monitor::app_set_prefs,
         ])
         .run(tauri::generate_context!())
         .expect("não foi possível iniciar o Comunic - Voip Tools");

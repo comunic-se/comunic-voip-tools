@@ -1,0 +1,16 @@
+[package]
+name = "comunic-monitor"
+description = "Monitor 24/7 do Comunic - Voip Tools: verificações agendadas, histórico e alertas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+comunic-core.workspace = true
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "native-tls", "hostname"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "native-tls", "json"] }
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+serde.workspace = true
+serde_json.workspace = true

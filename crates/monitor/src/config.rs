@@ -1,0 +1,557 @@
+//! Configuração do Monitor: o que vigiar, de quanto em quanto tempo, limites e alertas.
+//!
+//! Senhas de ramais ficam num arquivo separado (`secrets.json`), nunca voltam pela API e nunca
+//! aparecem no histórico.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::Path;
+
+use comunic_core::voip::Transport;
+
+/// Valor que a API devolve no lugar de uma senha salva; mandado de volta = "manter a atual".
+pub const MASK: &str = "••••••";
+/// Chave da senha do SMTP em `secrets.json`.
+const SMTP_KEY: &str = "_smtp";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CheckSpec {
+    /// Ping: latência, perda, jitter e MOS (5 pacotes por verificação).
+    Ping { host: String },
+    /// SIP OPTIONS (qualify).
+    Sip {
+        server: String,
+        #[serde(default)]
+        transport: Transport,
+    },
+    /// Registro de um ramal de teste (REGISTER + cancelamento).
+    Register {
+        server: String,
+        #[serde(default)]
+        transport: Transport,
+        user: String,
+        #[serde(default)]
+        auth_user: String,
+        #[serde(default)]
+        domain: String,
+        #[serde(default)]
+        password: String,
+    },
+    /// Porta TCP aberta; com `tls` também confere o certificado.
+    Tcp {
+        host: String,
+        port: u16,
+        #[serde(default)]
+        tls: bool,
+    },
+    /// Página web respondendo (e certificado, se https).
+    Http {
+        url: String,
+        /// Código esperado; vazio = qualquer coisa abaixo de 400.
+        #[serde(default)]
+        expect: Option<u16>,
+    },
+    /// Link de internet: IP público (troca de IP/operadora) e velocidade agendada.
+    Internet {
+        /// De quantos em quantos minutos medir a velocidade (0 = nunca).
+        #[serde(default = "default_speed_every")]
+        speed_every_min: u32,
+    },
+}
+
+fn default_speed_every() -> u32 {
+    60
+}
+
+impl CheckSpec {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            CheckSpec::Ping { .. } => "ping",
+            CheckSpec::Sip { .. } => "sip",
+            CheckSpec::Register { .. } => "register",
+            CheckSpec::Tcp { .. } => "tcp",
+            CheckSpec::Http { .. } => "http",
+            CheckSpec::Internet { .. } => "internet",
+        }
+    }
+    /// Endereço curto para a tela.
+    pub fn address(&self) -> String {
+        match self {
+            CheckSpec::Ping { host } => host.clone(),
+            CheckSpec::Sip { server, transport } => format!("{server} · {}", transport.name()),
+            CheckSpec::Register { server, user, transport, .. } => {
+                format!("{user}@{server} · {}", transport.name())
+            }
+            CheckSpec::Tcp { host, port, tls } => {
+                format!("{host}:{port}{}", if *tls { " · TLS" } else { "" })
+            }
+            CheckSpec::Http { url, .. } => url.clone(),
+            CheckSpec::Internet { .. } => "IP público e velocidade".into(),
+        }
+    }
+    pub fn default_interval(&self) -> u32 {
+        match self {
+            CheckSpec::Ping { .. } | CheckSpec::Sip { .. } => 30,
+            CheckSpec::Tcp { .. } | CheckSpec::Http { .. } => 60,
+            CheckSpec::Register { .. } => 300,
+            CheckSpec::Internet { .. } => 300,
+        }
+    }
+    fn validate(&self) -> Result<(), String> {
+        let empty =
+            |s: &str, what: &str| if s.trim().is_empty() { Err(format!("Informe {what}.")) } else { Ok(()) };
+        match self {
+            CheckSpec::Ping { host } => empty(host, "o endereço"),
+            CheckSpec::Sip { server, .. } => empty(server, "o servidor SIP"),
+            CheckSpec::Register { server, user, .. } => {
+                empty(server, "o servidor SIP").and(empty(user, "o ramal"))
+            }
+            CheckSpec::Tcp { host, port, .. } => empty(host, "o endereço").and(if *port == 0 {
+                Err("Porta inválida.".into())
+            } else {
+                Ok(())
+            }),
+            CheckSpec::Http { url, .. } => {
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    Ok(())
+                } else {
+                    Err("A URL precisa começar com http:// ou https://.".into())
+                }
+            }
+            CheckSpec::Internet { .. } => Ok(()),
+        }
+    }
+}
+
+/// Limites para "atenção" e "crítico" (latência em ms, perda em %).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Thresholds {
+    pub warn_ms: f64,
+    pub crit_ms: f64,
+    pub warn_loss: f64,
+    pub crit_loss: f64,
+}
+
+impl Default for Thresholds {
+    fn default() -> Self {
+        // Recomendação para voz (ITU-T G.114 e prática de campo)
+        Self { warn_ms: 150.0, crit_ms: 250.0, warn_loss: 1.0, crit_loss: 5.0 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Target {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Segundos entre verificações (0 = padrão do tipo).
+    #[serde(default)]
+    pub interval_s: u32,
+    pub check: CheckSpec,
+    #[serde(default)]
+    pub thresholds: Thresholds,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Target {
+    pub fn interval(&self) -> u32 {
+        if self.interval_s == 0 {
+            self.check.default_interval()
+        } else {
+            self.interval_s.clamp(5, 86_400)
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Alerts {
+    /// URL do webhook (n8n, Make, Zapier…). Vazio = desligado.
+    #[serde(default)]
+    pub webhook_url: String,
+    /// Notificação na área de trabalho (mostrada pelo app).
+    #[serde(default = "yes")]
+    pub desktop: bool,
+    /// Verificações seguidas com falha antes de alertar.
+    #[serde(default = "three")]
+    pub fail_after: u32,
+    /// Verificações seguidas boas antes de dar como normalizado.
+    #[serde(default = "two")]
+    pub recover_after: u32,
+    /// Alertar certificado com menos de N dias.
+    #[serde(default = "fifteen")]
+    pub cert_warn_days: u32,
+    /// Também alertar "atenção" (não só "crítico").
+    #[serde(default = "yes")]
+    pub warnings: bool,
+    #[serde(default)]
+    pub email: Email,
+}
+
+/// E-mail por SMTP: alertas (agrupados) e relatório diário.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Email {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default = "smtp_port")]
+    pub port: u16,
+    /// "starttls" (587), "tls" (465) ou "none" (25, só rede interna).
+    #[serde(default = "starttls")]
+    pub security: String,
+    #[serde(default)]
+    pub user: String,
+    /// Fica em `secrets.json`.
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub from: String,
+    /// Destinatários separados por vírgula.
+    #[serde(default)]
+    pub to: String,
+    /// Resumo das últimas 24 h todo dia.
+    #[serde(default)]
+    pub daily_report: bool,
+    #[serde(default = "eight")]
+    pub report_hour: u8,
+    /// Fuso do técnico em minutos a leste de UTC (Brasília = -180); a tela preenche.
+    #[serde(default = "brt")]
+    pub tz_offset_min: i32,
+}
+
+fn smtp_port() -> u16 {
+    587
+}
+fn starttls() -> String {
+    "starttls".into()
+}
+fn eight() -> u8 {
+    8
+}
+fn brt() -> i32 {
+    -180
+}
+
+impl Default for Email {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            host: String::new(),
+            port: 587,
+            security: starttls(),
+            user: String::new(),
+            password: String::new(),
+            from: String::new(),
+            to: String::new(),
+            daily_report: false,
+            report_hour: 8,
+            tz_offset_min: -180,
+        }
+    }
+}
+
+impl Email {
+    pub fn recipients(&self) -> Vec<String> {
+        self.to
+            .split([',', ';', ' ', '\n'])
+            .map(str::trim)
+            .filter(|s| s.contains('@'))
+            .map(String::from)
+            .collect()
+    }
+    fn validate(&self) -> Result<(), String> {
+        if !self.enabled {
+            return Ok(());
+        }
+        if self.host.trim().is_empty() {
+            return Err("E-mail: informe o servidor SMTP.".into());
+        }
+        if !self.from.contains('@') {
+            return Err("E-mail: informe o remetente (ex.: monitor@suaempresa.com.br).".into());
+        }
+        if self.recipients().is_empty() {
+            return Err("E-mail: informe ao menos um destinatário.".into());
+        }
+        if !["starttls", "tls", "none"].contains(&self.security.as_str()) {
+            return Err("E-mail: segurança inválida.".into());
+        }
+        Ok(())
+    }
+}
+
+fn three() -> u32 {
+    3
+}
+fn two() -> u32 {
+    2
+}
+fn fifteen() -> u32 {
+    15
+}
+
+impl Default for Alerts {
+    fn default() -> Self {
+        Self {
+            webhook_url: String::new(),
+            desktop: true,
+            fail_after: 3,
+            recover_after: 2,
+            cert_warn_days: 15,
+            warnings: true,
+            email: Email::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Config {
+    #[serde(default)]
+    pub targets: Vec<Target>,
+    #[serde(default)]
+    pub alerts: Alerts,
+    #[serde(default = "thirty")]
+    pub retention_days: u32,
+}
+
+fn thirty() -> u32 {
+    30
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { targets: Vec::new(), alerts: Alerts::default(), retention_days: 30 }
+    }
+}
+
+fn new_id() -> String {
+    format!("t{}", comunic_core::net::sip::rand_token(10))
+}
+
+impl Config {
+    /// Lê `config.json` e junta as senhas de `secrets.json`.
+    pub fn load(dir: &Path) -> Config {
+        let mut c: Config = std::fs::read(dir.join("config.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let secrets: HashMap<String, String> = std::fs::read(dir.join("secrets.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        for t in &mut c.targets {
+            if let CheckSpec::Register { password, .. } = &mut t.check {
+                *password = secrets.get(&t.id).cloned().unwrap_or_default();
+            }
+        }
+        c.alerts.email.password = secrets.get(SMTP_KEY).cloned().unwrap_or_default();
+        c
+    }
+
+    /// Grava separando as senhas.
+    pub fn save(&self, dir: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let mut public = self.clone();
+        let mut secrets = HashMap::new();
+        for t in &mut public.targets {
+            if let CheckSpec::Register { password, .. } = &mut t.check {
+                if !password.is_empty() {
+                    secrets.insert(t.id.clone(), std::mem::take(password));
+                }
+            }
+        }
+        let smtp = std::mem::take(&mut public.alerts.email.password);
+        if !smtp.is_empty() {
+            secrets.insert(SMTP_KEY.to_string(), smtp);
+        }
+        write_atomic(
+            &dir.join("config.json"),
+            &serde_json::to_vec_pretty(&public).map_err(|e| e.to_string())?,
+        )?;
+        let sp = dir.join("secrets.json");
+        write_atomic(&sp, &serde_json::to_vec(&secrets).map_err(|e| e.to_string())?)?;
+        restrict(&sp);
+        Ok(())
+    }
+
+    /// Cópia para a API: senhas trocadas pela máscara.
+    pub fn masked(&self) -> Config {
+        let mut c = self.clone();
+        for t in &mut c.targets {
+            if let CheckSpec::Register { password, .. } = &mut t.check {
+                if !password.is_empty() {
+                    *password = MASK.into();
+                }
+            }
+        }
+        if !c.alerts.email.password.is_empty() {
+            c.alerts.email.password = MASK.into();
+        }
+        c
+    }
+
+    /// Aceita uma configuração vinda da tela: valida, gera ids e recupera senhas mascaradas.
+    pub fn accept(mut new: Config, old: &Config) -> Result<Config, String> {
+        new.retention_days = new.retention_days.clamp(1, 365);
+        new.alerts.fail_after = new.alerts.fail_after.clamp(1, 20);
+        new.alerts.recover_after = new.alerts.recover_after.clamp(1, 20);
+        let url = new.alerts.webhook_url.trim().to_string();
+        if !url.is_empty() && !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err("O webhook precisa começar com http:// ou https://.".into());
+        }
+        new.alerts.webhook_url = url;
+        if new.alerts.email.password == MASK {
+            new.alerts.email.password = old.alerts.email.password.clone();
+        }
+        new.alerts.email.report_hour = new.alerts.email.report_hour.min(23);
+        new.alerts.email.tz_offset_min = new.alerts.email.tz_offset_min.clamp(-720, 840);
+        for s in [&mut new.alerts.email.host, &mut new.alerts.email.from, &mut new.alerts.email.user] {
+            *s = s.trim().to_string();
+        }
+        new.alerts.email.validate()?;
+        if new.targets.len() > 200 {
+            return Err("Máximo de 200 itens monitorados.".into());
+        }
+        for t in &mut new.targets {
+            t.name = t.name.trim().to_string();
+            if t.name.is_empty() {
+                t.name = t.check.address();
+            }
+            t.check.validate().map_err(|e| format!("{}: {e}", t.name))?;
+            if t.id.is_empty() || !t.id.chars().all(|c| c.is_ascii_alphanumeric()) {
+                t.id = new_id();
+            }
+            if let CheckSpec::Register { password, .. } = &mut t.check {
+                if password == MASK {
+                    *password = old
+                        .targets
+                        .iter()
+                        .find(|o| o.id == t.id)
+                        .and_then(|o| match &o.check {
+                            CheckSpec::Register { password, .. } => Some(password.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default();
+                }
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for t in &mut new.targets {
+            if !seen.insert(t.id.clone()) {
+                t.id = new_id();
+            }
+        }
+        Ok(new)
+    }
+}
+
+fn write_atomic(p: &Path, data: &[u8]) -> Result<(), String> {
+    let tmp = p.with_extension("tmp");
+    std::fs::write(&tmp, data).map_err(|e| format!("não foi possível gravar {}: {e}", p.display()))?;
+    std::fs::rename(&tmp, p).map_err(|e| e.to_string())
+}
+
+/// Só o dono lê o arquivo de senhas.
+fn restrict(p: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(windows)]
+    {
+        // Remove herança e deixa só SYSTEM, Administradores e o dono atual.
+        let s = p.display().to_string();
+        let _ = std::process::Command::new("icacls")
+            .args([s.as_str(), "/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F", "*S-1-3-4:F"])
+            .output();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secrets_are_split_and_masked() {
+        let dir = std::env::temp_dir().join(format!("cvt-mon-cfg-{}", std::process::id()));
+        let reg = CheckSpec::Register {
+            server: "pabx".into(),
+            transport: Transport::Udp,
+            user: "100".into(),
+            auth_user: String::new(),
+            domain: String::new(),
+            password: "segredo".into(),
+        };
+        let c = Config::accept(
+            Config {
+                targets: vec![Target {
+                    id: String::new(),
+                    name: "".into(),
+                    group: "".into(),
+                    enabled: true,
+                    interval_s: 0,
+                    check: reg,
+                    thresholds: Thresholds::default(),
+                }],
+                ..Default::default()
+            },
+            &Config::default(),
+        )
+        .unwrap();
+        assert!(!c.targets[0].id.is_empty());
+        assert_eq!(c.targets[0].name, "100@pabx · UDP");
+        c.save(&dir).unwrap();
+        let on_disk = std::fs::read_to_string(dir.join("config.json")).unwrap();
+        assert!(!on_disk.contains("segredo"));
+        let back = Config::load(&dir);
+        assert_eq!(back, c);
+        // a tela devolve a máscara: mantém a senha
+        let again = Config::accept(back.masked(), &back).unwrap();
+        assert_eq!(again, c);
+        // senha do SMTP também fica fora do config.json
+        let mut e = again.clone();
+        e.alerts.email = Email {
+            enabled: true,
+            host: "smtp.x.com".into(),
+            password: "smtp-segredo".into(),
+            from: "m@x.com".into(),
+            to: "a@x.com, b@x.com".into(),
+            ..Default::default()
+        };
+        let e = Config::accept(e, &again).unwrap();
+        e.save(&dir).unwrap();
+        assert!(!std::fs::read_to_string(dir.join("config.json")).unwrap().contains("smtp-segredo"));
+        let back = Config::load(&dir);
+        assert_eq!(back.alerts.email.password, "smtp-segredo");
+        assert_eq!(back.masked().alerts.email.password, MASK);
+        assert_eq!(back.alerts.email.recipients().len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates() {
+        let t = Target {
+            id: "x".into(),
+            name: "Site".into(),
+            group: "".into(),
+            enabled: true,
+            interval_s: 1,
+            check: CheckSpec::Http { url: "site.com".into(), expect: None },
+            thresholds: Thresholds::default(),
+        };
+        assert!(Config::accept(
+            Config { targets: vec![t.clone()], ..Default::default() },
+            &Config::default()
+        )
+        .is_err());
+        assert_eq!(t.interval(), 5);
+    }
+}

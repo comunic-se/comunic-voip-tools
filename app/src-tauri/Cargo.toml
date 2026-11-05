@@ -12,7 +12,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 comunic-core.workspace = true
+comunic-monitor.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"

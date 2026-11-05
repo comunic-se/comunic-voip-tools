@@ -679,3 +679,147 @@ export function savePref(key: string, value: unknown) {
     /* sem armazenamento */
   }
 }
+
+// ───────────────────────────────────────── Monitor
+
+export type CheckSpec =
+  | { kind: "ping"; host: string }
+  | { kind: "sip"; server: string; transport: SipTransport }
+  | { kind: "register"; server: string; transport: SipTransport; user: string; auth_user: string; domain: string; password: string }
+  | { kind: "tcp"; host: string; port: number; tls: boolean }
+  | { kind: "http"; url: string; expect: number | null }
+  | { kind: "internet"; speed_every_min: number };
+export type CheckKind = CheckSpec["kind"];
+
+export interface Thresholds {
+  warn_ms: number;
+  crit_ms: number;
+  warn_loss: number;
+  crit_loss: number;
+}
+
+export interface MonitorTarget {
+  id: string;
+  name: string;
+  group: string;
+  enabled: boolean;
+  interval_s: number;
+  check: CheckSpec;
+  thresholds: Thresholds;
+}
+
+export interface MonitorAlerts {
+  webhook_url: string;
+  desktop: boolean;
+  fail_after: number;
+  recover_after: number;
+  cert_warn_days: number;
+  warnings: boolean;
+  email: MonitorEmail;
+}
+
+export interface MonitorEmail {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: "starttls" | "tls" | "none";
+  user: string;
+  password: string;
+  from: string;
+  to: string;
+  daily_report: boolean;
+  report_hour: number;
+  tz_offset_min: number;
+}
+
+export interface MonitorConfig {
+  targets: MonitorTarget[];
+  alerts: MonitorAlerts;
+  retention_days: number;
+}
+
+export interface CheckOutcome {
+  ok: boolean;
+  level: Level;
+  ms: number | null;
+  loss: number | null;
+  jitter: number | null;
+  mos: number | null;
+  detail: string;
+  reason: string;
+  extra: Record<string, unknown>;
+}
+
+export interface MonitorTargetView {
+  id: string;
+  name: string;
+  group: string;
+  kind: CheckKind;
+  address: string;
+  enabled: boolean;
+  interval_s: number;
+  status: Level;
+  reason: string;
+  since: number;
+  last: CheckOutcome | null;
+  last_ts: number | null;
+  spark: (number | null)[];
+  day: { uptime: number | null; avg_ms: number | null; loss: number | null; checks: number };
+}
+
+export interface MonitorStatus {
+  version: string;
+  host: string;
+  started: number;
+  targets: MonitorTargetView[];
+  last_event_id: number;
+  webhook: boolean;
+  email: boolean;
+}
+
+export interface MonitorPoint {
+  t: number;
+  avg_ms: number | null;
+  max_ms: number | null;
+  loss: number | null;
+  fail: number;
+  level: Level;
+}
+
+export interface MonitorEvent {
+  id: number;
+  target: string;
+  ts: number;
+  level: Level;
+  kind: string;
+  title: string;
+  detail: string;
+}
+
+export interface AppPrefs {
+  close_to_tray: boolean;
+  autostart: boolean;
+}
+
+export const monitor = {
+  status: () => call<MonitorStatus>("monitor_status"),
+  config: () => call<MonitorConfig>("monitor_config"),
+  saveConfig: (config: MonitorConfig) => call<MonitorConfig>("monitor_save_config", { config }),
+  series: (target: string, range: string) => call<MonitorPoint[]>("monitor_series", { target, range }),
+  events: (target: string | null, limit = 100) => call<MonitorEvent[]>("monitor_events", { target, limit }),
+  checkNow: (target: string) => call<unknown>("monitor_check_now", { target }),
+  webhookTest: () => call<{ ok: boolean; code: number }>("monitor_webhook_test"),
+  emailTest: (report = false) => call<{ ok: boolean }>("monitor_email_test", { report }),
+  testNotification: () => call<void>("monitor_test_notification"),
+  prefs: () => call<AppPrefs>("app_prefs"),
+  setPrefs: (closeToTray: boolean, autostart: boolean) => call<AppPrefs>("app_set_prefs", { closeToTray, autostart }),
+};
+
+/** "há 5 min", "há 2 h". */
+export function since(unixS: number) {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - unixS));
+  if (s < 60) return "agora";
+  if (s < 3600) return `há ${Math.floor(s / 60)} min`;
+  if (s < 172800) return `há ${Math.floor(s / 3600)} h`;
+  return `há ${Math.floor(s / 86400)} dias`;
+}

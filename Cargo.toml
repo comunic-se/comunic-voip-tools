@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/cli", "app/src-tauri"]
+members = ["crates/core", "crates/monitor", "crates/cli", "app/src-tauri"]
 
 [workspace.package]
 version = "0.3.0"
@@ -14,6 +14,7 @@ repository = "https://github.com/comunic-se/comunic-voip-tools"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 comunic-core = { path = "crates/core" }
+comunic-monitor = { path = "crates/monitor" }
 
 [profile.release]
 lto = true

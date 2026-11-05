@@ -6,6 +6,7 @@ import { EmBreve } from "./pages/EmBreve";
 import { Rede } from "./pages/Rede";
 import { Testes } from "./pages/Testes";
 import { Voip } from "./pages/Voip";
+import { Monitor } from "./pages/Monitor";
 import { core } from "./lib/core";
 
 type Theme = "escuro" | "claro";
@@ -40,6 +41,12 @@ export function App() {
     store("tema", theme);
   }, [theme]);
   useEffect(() => store("menu", collapsed ? "recolhido" : "aberto"), [collapsed]);
+  // Atalho da bandeja ("Ver o Monitor")
+  useEffect(() => {
+    const go = (e: Event) => setPage((e as CustomEvent<Page>).detail);
+    window.addEventListener("comunic:navegar", go);
+    return () => window.removeEventListener("comunic:navegar", go);
+  }, []);
   useEffect(() => {
     core.engineVersion().then(setVersion).catch(() => setVersion(null));
   }, []);
@@ -69,9 +76,7 @@ export function App() {
           </div>
         </header>
         {keep("inicio", <Inicio />)}
-        {page === "monitor" && (
-          <EmBreve titulo="Monitor" fase="Fase 2" itens={["Servidores com ping e portas SIP", "Alertas e histórico", "Relatório por e-mail"]} />
-        )}
+        {keep("monitor", <Monitor active={page === "monitor"} />)}
         {keep("rede", <Rede />)}
         {keep("testes", <Testes />)}
         {keep("voip", <Voip />)}

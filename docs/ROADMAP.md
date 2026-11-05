@@ -68,7 +68,7 @@ Substitui as 9 ferramentas usadas hoje e acrescenta o veredito em português cla
 | Módulo | O que faz | Versão |
 | --- | --- | --- |
 | Diagnóstico guiado | Testa as 4 camadas em paralelo, veredito + ação recomendada | 1.0 |
-| Monitor | Servidores (ping, portas SIP UDP/TCP/TLS, FQDN), limites, eventos, histórico, e-mail; roda pelo serviço | 1.0 |
+| Monitor | Ping, SIP OPTIONS, registro, portas TCP/TLS, HTTP e link; limites, eventos, histórico, notificação, webhook e e-mail; roda na bandeja do sistema | 1.0 |
 | Rede local | Adaptadores, Wi-Fi, gateway, DNS, IP público, CGNAT, MTU, jitter, buffer recomendado | 1.0 |
 | Scanner | Hosts, MAC, fabricante, modelo do telefone, portas, latência | 1.0 |
 | Ping e MTR | Gráfico ao vivo, perda, jitter, MOS; jitter por salto e interpretação | 1.0 |
