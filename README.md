@@ -78,7 +78,9 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 - Vários PABX de clientes (Software, Appliance e Cloud Edition), com Client ID/Secret guardados só no computador.
 - Troncos e ramais ao vivo pelo WebSocket de eventos da Yeastar (registro de ramal 30007 e de tronco 30010), com consulta completa a cada minuto: estado de cada tronco, telefone SIP registrado (IP), Linkus desktop/celular/web e presença.
 - Alertas pelos mesmos canais do Monitor: tronco caiu/normalizou, ramal vigiado (★) desregistrou, API sem resposta ou credencial recusada.
-- MTR em um clique até o servidor de cada tronco.
+- **Você escolhe o que monitorar em cada PABX:** quais troncos (todos ou só os marcados), quais ramais (★, telefone SIP ou qualquer aparelho), e a infraestrutura da VM — ping (latência, perda, jitter, MOS), rota até a VM (MTR a cada 5 min, avisa quando o caminho muda), portal web/API com o certificado e o serviço SIP (OPTIONS em UDP/TCP/TLS), com limites próprios.
+- Aba **Saúde** com tudo num lugar: API, VM, rota (saltos), portal, SIP, troncos e ramais vigiados, com disponibilidade de 24 h.
+- MTR em um clique até o servidor de cada tronco ou até a VM.
 
 **A caminho:** discador (softphone), captura SIP/RTP e relatórios — ver o [roadmap](docs/ROADMAP.md).
 

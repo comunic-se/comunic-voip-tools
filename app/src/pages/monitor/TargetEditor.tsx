@@ -10,12 +10,13 @@ export const kinds: { id: CheckKind; label: string; hint: string }[] = [
   { id: "tcp", label: "Porta TCP/TLS", hint: "Porta aberta e, com TLS, o certificado." },
   { id: "http", label: "Página web", hint: "Site ou painel respondendo, e o certificado se for https." },
   { id: "internet", label: "Link de internet", hint: "Troca de IP público e velocidade/bufferbloat agendados." },
+  { id: "route", label: "Rota (MTR)", hint: "Saltos, perda e latência até o destino; avisa quando o caminho muda." },
 ];
 export const kindLabel = (k: CheckKind) => kinds.find((x) => x.id === k)?.label ?? k;
 
 const intervals = [10, 30, 60, 120, 300, 600, 1800, 3600];
 const ivLabel = (s: number) => (s < 60 ? `${s} s` : s < 3600 ? `${s / 60} min` : `${s / 3600} h`);
-const defaults: Record<CheckKind, number> = { ping: 30, sip: 30, tcp: 60, http: 60, register: 300, internet: 300 };
+const defaults: Record<CheckKind, number> = { ping: 30, sip: 30, tcp: 60, http: 60, register: 300, internet: 300, route: 300 };
 
 function blank(kind: CheckKind): CheckSpec {
   switch (kind) {
@@ -31,6 +32,8 @@ function blank(kind: CheckKind): CheckSpec {
       return { kind, url: "https://", expect: null };
     case "internet":
       return { kind, speed_every_min: 60 };
+    case "route":
+      return { kind, host: "" };
   }
 }
 

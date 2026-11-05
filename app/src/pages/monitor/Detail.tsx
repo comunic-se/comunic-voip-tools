@@ -165,10 +165,14 @@ export function Detail(props: {
             <Route size={14} aria-hidden /> Abrir MTR
           </button>
         )}
-        <button type="button" className="btn btn--sm" onClick={props.onEdit}>
-          <Pencil size={14} aria-hidden /> Editar
-        </button>
-        {confirm ? (
+        {v.owner ? (
+          <span className="muted small">Configurado no menu Yeastar</span>
+        ) : (
+          <button type="button" className="btn btn--sm" onClick={props.onEdit}>
+            <Pencil size={14} aria-hidden /> Editar
+          </button>
+        )}
+        {v.owner ? null : confirm ? (
           <button type="button" className="btn btn--sm btn--danger" onClick={props.onDelete}>
             Confirmar exclusão
           </button>
@@ -188,6 +192,7 @@ export function hostOf(t: MonitorTarget): string | null {
   const strip = (s: string) => s.replace(/^sips?:/, "").replace(/^.*@/, "").split(/[;/?]/)[0].replace(/:\d+$/, "");
   switch (c.kind) {
     case "ping":
+    case "route":
       return c.host;
     case "sip":
     case "register":

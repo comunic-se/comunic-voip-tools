@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Loader2, Pencil, Plus, RefreshCw, Route, Search, Star, Trash2, X } from "lucide-react";
+import { Check, Loader2, Pencil, Plus, RefreshCw, Route, Save, Search, Star, Trash2, X } from "lucide-react";
 import {
   monitor,
   yeastar,
+  br,
   dateTime,
   errorText,
   since,
   type Level,
   type MonitorConfig,
   type MonitorEvent,
+  type MonitorTargetView,
   type PbxConfig,
   type PbxView,
 } from "../lib/core";
 import { Pill, Section, Tabs } from "../components/ui";
+import { TransportPicker } from "./voip/Registro";
 import { ToolDrawer, type Tool } from "../components/ToolDrawer";
 
 const statusText: Record<Level, string> = { critical: "Crítico", warning: "Atenção", ok: "OK", no_data: "Conectando" };
@@ -34,7 +37,24 @@ const blank = (): PbxConfig => ({
   enabled: true,
   watch: [],
   alert_trunks: true,
+  checks: {
+    vm_host: "",
+    ping: true,
+    route: true,
+    web: true,
+    sip: true,
+    sip_transport: "udp",
+    sip_port: 0,
+    trunks_all: true,
+    trunks: [],
+    ext_any_device: false,
+    thresholds: { warn_ms: 150, crit_ms: 250, warn_loss: 1, crit_loss: 5 },
+  },
 });
+
+/** Verificação de infraestrutura do PABX pela chave (vm, rota, web, sip). */
+const infra = (v: PbxView, key: string) => v.infra.find((t) => t.id.endsWith(`:${key}`)) ?? null;
+const msTxt = (n: number | null | undefined) => (n == null ? "—" : `${br(n, n < 10 ? 1 : 0)} ms`);
 
 /** PABX Yeastar P-Series acompanhados pela API: troncos, ramais e alertas. */
 export function Yeastar({ active }: { active: boolean }) {
@@ -144,18 +164,20 @@ export function Yeastar({ active }: { active: boolean }) {
                 <span>
                   <span className="tile__label">Troncos</span>
                   <span className={`pbx-card__num${v.trunks_bad ? " txt--crit" : ""}`}>
-                    {v.trunks.length - v.trunks_bad}/{v.trunks.length}
+                    {v.trunks_monitored ? `${v.trunks_monitored - v.trunks_bad}/${v.trunks_monitored}` : "—"}
                   </span>
                 </span>
                 <span>
-                  <span className="tile__label">Ramais online</span>
-                  <span className="pbx-card__num">
-                    {v.ext_online}/{v.ext_total}
+                  <span className="tile__label">Ramais vigiados</span>
+                  <span className={`pbx-card__num${v.watched_online < v.watched_total ? " txt--warn" : ""}`}>
+                    {v.watched_total ? `${v.watched_online}/${v.watched_total}` : "—"}
                   </span>
                 </span>
                 <span>
-                  <span className="tile__label">Telefones SIP</span>
-                  <span className="pbx-card__num">{v.sip_online}</span>
+                  <span className="tile__label">VM</span>
+                  <span className={`pbx-card__num${infra(v, "vm") && infra(v, "vm")!.status === "critical" ? " txt--crit" : ""}`}>
+                    {infra(v, "vm")?.last?.ok ? msTxt(infra(v, "vm")!.last!.ms) : infra(v, "vm")?.last ? "fora" : "—"}
+                  </span>
                 </span>
               </span>
               <span className="pbx-card__foot muted small">
@@ -182,6 +204,7 @@ export function Yeastar({ active }: { active: boolean }) {
           onRefresh={() => yeastar.refresh(selected.id).then(() => window.setTimeout(refresh, 1500))}
           onWatch={(ext) => toggleWatch(selected.id, ext)}
           onMtr={(host) => setTool({ kind: "mtr", target: host })}
+          onSaveCfg={(p) => saveOne(p)}
         />
       )}
 
@@ -191,7 +214,7 @@ export function Yeastar({ active }: { active: boolean }) {
   );
 }
 
-type DetailTab = "troncos" | "ramais" | "eventos";
+type DetailTab = "saude" | "troncos" | "ramais" | "eventos" | "config";
 
 function PbxDetail(props: {
   view: PbxView;
@@ -202,17 +225,22 @@ function PbxDetail(props: {
   onRefresh: () => void;
   onWatch: (ext: string) => void;
   onMtr: (host: string) => void;
+  onSaveCfg: (p: PbxConfig) => Promise<void>;
 }) {
   const v = props.view;
-  const [tab, setTab] = useState<DetailTab>(v.trunks_bad ? "troncos" : "ramais");
-  const [filter, setFilter] = useState<"todos" | "online" | "offline" | "vigiados">("todos");
+  const [tab, setTab] = useState<DetailTab>("saude");
+  const [filter, setFilter] = useState<"todos" | "online" | "offline" | "vigiados">(props.cfg.watch.length ? "vigiados" : "todos");
   const [q, setQ] = useState("");
   const [events, setEvents] = useState<MonitorEvent[]>([]);
   const [confirm, setConfirm] = useState(false);
 
   useEffect(() => {
     if (tab !== "eventos") return;
-    const load = () => monitor.events(`pbx:${v.id}`, 200).then(setEvents).catch(() => {});
+    const load = () =>
+      monitor
+        .events(null, 500)
+        .then((all) => setEvents(all.filter((e) => e.target === `pbx:${v.id}` || e.target.startsWith(`pbx:${v.id}:`))))
+        .catch(() => {});
     void load();
     const t = window.setInterval(load, 5000);
     return () => window.clearInterval(t);
@@ -266,16 +294,21 @@ function PbxDetail(props: {
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: "troncos", label: `Troncos (${v.trunks.length})` },
-          { id: "ramais", label: `Ramais (${v.ext_total})` },
+          { id: "saude", label: "Saúde" },
+          { id: "troncos", label: `Troncos (${v.trunks_monitored}/${v.trunks.length})` },
+          { id: "ramais", label: `Ramais (${v.watched_total} vigiados)` },
           { id: "eventos", label: "Eventos" },
+          { id: "config", label: "O que monitorar" },
         ]}
       />
+      {tab === "saude" && <Health v={v} cfg={props.cfg} onMtr={props.onMtr} />}
+      {tab === "config" && <Checks cfg={props.cfg} v={v} onSave={props.onSaveCfg} />}
       {tab === "troncos" && (
         <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
+                <th>Monitorar</th>
                 <th>Tronco</th>
                 <th>Tipo</th>
                 <th>Servidor</th>
@@ -285,7 +318,22 @@ function PbxDetail(props: {
             </thead>
             <tbody>
               {v.trunks.map((t) => (
-                <tr key={t.id} className={t.bad ? "row--bad" : undefined}>
+                <tr key={t.id} className={t.bad && t.monitored ? "row--bad" : t.monitored ? undefined : "row--off"}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      className="check__box"
+                      checked={t.monitored}
+                      disabled={!props.cfg.alert_trunks}
+                      aria-label={`Monitorar ${t.name}`}
+                      onChange={(e) => {
+                        const c = props.cfg.checks;
+                        const current = c.trunks_all ? v.trunks.map((x) => x.name) : c.trunks;
+                        const list = e.target.checked ? [...new Set([...current, t.name])] : current.filter((n) => n !== t.name);
+                        void props.onSaveCfg({ ...props.cfg, checks: { ...c, trunks_all: false, trunks: list } });
+                      }}
+                    />
+                  </td>
                   <td className="strong">{t.name}</td>
                   <td>{{ register: "Registro", peer: "Peer", account: "Conta", webtrunk: "WebRTC" }[t.kind] ?? t.kind}</td>
                   <td className="mono small">{t.host || "—"}</td>
@@ -305,7 +353,7 @@ function PbxDetail(props: {
               ))}
               {!v.trunks.length && (
                 <tr>
-                  <td colSpan={5} className="muted">
+                  <td colSpan={6} className="muted">
                     Nenhum tronco.
                   </td>
                 </tr>
@@ -526,5 +574,273 @@ function PbxEditor(props: { pbx: PbxConfig; onSave: (p: PbxConfig) => Promise<vo
         </form>
       </aside>
     </div>
+  );
+}
+
+const infraLabel: Record<string, string> = { vm: "VM (ping)", rota: "Rota até a VM", web: "Portal web/API", sip: "Serviço SIP" };
+
+function Spark({ values }: { values: (number | null)[] }) {
+  const max = Math.max(10, ...values.map((x) => x ?? 0));
+  const n = Math.max(values.length, 40);
+  return (
+    <svg className="spark spark--wide" viewBox={`0 0 ${n} 20`} preserveAspectRatio="none" aria-hidden>
+      {values.map((h, k) => (
+        <rect key={k} x={n - values.length + k + 0.15} width={0.7} y={h == null ? 0 : 20 - Math.max(1.5, (h / max) * 20)} height={h == null ? 20 : Math.max(1.5, (h / max) * 20)} className={h == null ? "tb--crit" : "tb--ok"} />
+      ))}
+    </svg>
+  );
+}
+
+function sub(t: MonitorTargetView): string {
+  const l = t.last;
+  if (!l) return "aguardando a primeira verificação";
+  if (!l.ok) return l.reason || l.detail;
+  if (t.kind === "ping") return `perda ${br(l.loss, 1)}% · jitter ${br(l.jitter, 1)} ms · MOS ${br(l.mos, 1)}`;
+  if (t.kind === "tcp") {
+    const days = l.extra?.cert_days as number | undefined;
+    return days != null ? `HTTPS ok · certificado vence em ${days} dias` : l.detail;
+  }
+  return l.reason ? `${l.detail} · ${l.reason}` : l.detail;
+}
+
+/** Saúde do PABX: API, VM, rota, portal, SIP, troncos e ramais selecionados. */
+function Health({ v, cfg, onMtr }: { v: PbxView; cfg: PbxConfig; onMtr: (host: string) => void }) {
+  const rota = infra(v, "rota");
+  const hops = (rota?.last?.extra?.hops as { ttl: number; addr: string | null; host: string | null; loss: number; avg: number | null }[] | undefined) ?? [];
+  const vmHost = cfg.checks.vm_host || v.url.replace(/^\w+:\/\//, "").replace(/:\d+$/, "");
+  const apiLevel: Level = v.error ? "critical" : v.last_poll ? "ok" : "no_data";
+  return (
+    <>
+      <div className="health">
+        <div className={`hcard hcard--${apiLevel}`}>
+          <span className="hcard__head">
+            <span className="tile__label">API Yeastar</span>
+            <Pill level={apiLevel}>{v.error ? "Falhou" : v.last_poll ? "Respondendo" : "Conectando"}</Pill>
+          </span>
+          <span className="hcard__value">{msTxt(v.api_ms)}</span>
+          <span className="muted small">{v.error ?? (v.last_poll ? `consultada ${since(v.last_poll)}${v.live ? " · eventos ao vivo" : ""}` : "—")}</span>
+        </div>
+        {v.infra.map((t) => {
+          const key = t.id.split(":").pop() ?? "";
+          return (
+            <div key={t.id} className={`hcard hcard--${t.status}`}>
+              <span className="hcard__head">
+                <span className="tile__label">{infraLabel[key] ?? t.name}</span>
+                <Pill level={t.status === "no_data" && t.last && !t.last.ok ? "warning" : t.status}>{t.status === "no_data" ? (t.last && !t.last.ok ? "Confirmando" : "Aguardando") : t.last?.ok ? (t.status === "ok" ? "OK" : "Atenção") : "Fora"}</Pill>
+              </span>
+              <span className="hcard__value">{t.last?.ok ? msTxt(t.last.ms) : t.last ? "—" : "…"}</span>
+              <span className="muted small">{sub(t)}</span>
+              <span className="mono muted small">{t.address}</span>
+              {t.spark.length > 0 && <Spark values={t.spark} />}
+              {t.day.uptime != null && <span className="muted small">24 h: {br(t.day.uptime, t.day.uptime > 0 && t.day.uptime < 100 ? 2 : 0)}% disponível</span>}
+            </div>
+          );
+        })}
+        <div className={`hcard hcard--${v.trunks_bad ? "critical" : v.trunks_monitored ? "ok" : "no_data"}`}>
+          <span className="hcard__head">
+            <span className="tile__label">Troncos monitorados</span>
+          </span>
+          <span className="hcard__value">{v.trunks_monitored ? `${v.trunks_monitored - v.trunks_bad}/${v.trunks_monitored}` : "—"}</span>
+          <span className="muted small">
+            {v.trunks.filter((t) => t.monitored).map((t) => `${t.name}: ${t.label}`).join(" · ") || (cfg.alert_trunks ? "nenhum selecionado" : "alerta de tronco desligado")}
+          </span>
+        </div>
+        <div className={`hcard hcard--${v.watched_online < v.watched_total ? "warning" : v.watched_total ? "ok" : "no_data"}`}>
+          <span className="hcard__head">
+            <span className="tile__label">Ramais vigiados</span>
+          </span>
+          <span className="hcard__value">{v.watched_total ? `${v.watched_online}/${v.watched_total}` : "—"}</span>
+          <span className="muted small">
+            {v.watched_total
+              ? v.extensions.filter((e) => v.watch.includes(e.number) && !(cfg.checks.ext_any_device ? e.sip || e.linkus_desktop || e.linkus_mobile || e.linkus_web : e.sip)).map((e) => `${e.number} sem registro`).join(" · ") || "todos registrados"
+              : "marque com ★ na aba Ramais"}
+          </span>
+        </div>
+      </div>
+      {rota && (
+        <div className="route-box">
+          <div className="toolbar">
+            <span className="strong">Rota até a VM</span>
+            <span className="muted small">{rota.last ? `medida ${since(rota.last_ts ?? 0)} · a cada 5 min` : "primeira medição em andamento (≈10 s)"}</span>
+            <button type="button" className="btn btn--sm push-right" onClick={() => onMtr(vmHost)}>
+              <Route size={14} aria-hidden /> MTR ao vivo
+            </button>
+          </div>
+          {hops.length > 0 && (
+            <div className="table-wrap">
+              <table className="table table--dense">
+                <thead>
+                  <tr>
+                    <th className="num">#</th>
+                    <th>Salto</th>
+                    <th className="num">Perda</th>
+                    <th className="num">Média</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hops.map((h) => (
+                    <tr key={h.ttl} className={h.loss >= 10 && h.addr ? "row--warn" : undefined}>
+                      <td className="num">{h.ttl}</td>
+                      <td>
+                        <div className="cell-main">
+                          <span className="mono">{h.addr ?? "???"}</span>
+                          {h.host && <span className="muted">{h.host}</span>}
+                        </div>
+                      </td>
+                      <td className="num">{br(h.loss, 0)}%</td>
+                      <td className="num mono">{msTxt(h.avg)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** O que monitorar neste PABX. */
+function Checks({ cfg, v, onSave }: { cfg: PbxConfig; v: PbxView; onSave: (p: PbxConfig) => Promise<void> }) {
+  const [c, setC] = useState(cfg.checks);
+  const [alertTrunks, setAlertTrunks] = useState(cfg.alert_trunks);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    setC(cfg.checks);
+    setAlertTrunks(cfg.alert_trunks);
+  }, [cfg]);
+  const set = (x: Partial<typeof c>) => setC((o) => ({ ...o, ...x }));
+  const th = c.thresholds;
+  const setTh = (x: Partial<typeof th>) => set({ thresholds: { ...th, ...x } });
+  const host = v.url.replace(/^\w+:\/\//, "").replace(/:\d+$/, "");
+
+  async function save() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await onSave({ ...cfg, alert_trunks: alertTrunks, checks: c });
+      setMsg({ ok: true, text: "Salvo. As verificações novas começam em instantes." });
+    } catch (e) {
+      setMsg({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="checks-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <section className="settings-block">
+        <h3 className="strong">Servidor (VM)</h3>
+        <label className="field">
+          <span>IP ou nome da VM para ping, rota e SIP</span>
+          <input className="input mono" value={c.vm_host} onChange={(e) => set({ vm_host: e.target.value })} placeholder={host} />
+        </label>
+        <div className="check-grid">
+          <label className="check">
+            <input type="checkbox" checked={c.ping} onChange={(e) => set({ ping: e.target.checked })} />
+            <span>
+              <b>VM respondendo</b> — ping a cada 30 s: latência, perda, jitter e MOS
+            </span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={c.route} onChange={(e) => set({ route: e.target.checked })} />
+            <span>
+              <b>Rota até a VM</b> — MTR a cada 5 min; avisa perda no caminho e quando a rota muda
+            </span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={c.web} onChange={(e) => set({ web: e.target.checked })} />
+            <span>
+              <b>Portal web/API</b> — porta do PABX aberta e validade do certificado HTTPS
+            </span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={c.sip} onChange={(e) => set({ sip: e.target.checked })} />
+            <span>
+              <b>Serviço SIP</b> — o PABX responde SIP (OPTIONS) a cada 30 s
+            </span>
+          </label>
+        </div>
+        {c.sip && (
+          <div className="toolbar">
+            <TransportPicker value={c.sip_transport} onChange={(t) => set({ sip_transport: t })} />
+            <label className="field field--inline field--narrow">
+              <span>Porta</span>
+              <input className="input input--sm mono" type="number" min={0} max={65535} value={c.sip_port || ""} placeholder={c.sip_transport === "tls" ? "5061" : "5060"} onChange={(e) => set({ sip_port: Number(e.target.value) || 0 })} />
+            </label>
+          </div>
+        )}
+      </section>
+      <section className="settings-block">
+        <h3 className="strong">Troncos</h3>
+        <label className="check">
+          <input type="checkbox" checked={alertTrunks} onChange={(e) => setAlertTrunks(e.target.checked)} />
+          Alertar queda de tronco
+        </label>
+        {alertTrunks && (
+          <div className="segmented" role="radiogroup" aria-label="Quais troncos">
+            <button type="button" role="radio" aria-checked={c.trunks_all} className="segmented__opt" onClick={() => set({ trunks_all: true })}>
+              Todos os troncos
+            </button>
+            <button type="button" role="radio" aria-checked={!c.trunks_all} className="segmented__opt" onClick={() => set({ trunks_all: false, trunks: c.trunks.length ? c.trunks : v.trunks.map((t) => t.name) })}>
+              Só os selecionados
+            </button>
+          </div>
+        )}
+        {alertTrunks && !c.trunks_all && (
+          <div className="check-grid">
+            {v.trunks.map((t) => (
+              <label key={t.id} className="check">
+                <input type="checkbox" checked={c.trunks.includes(t.name)} onChange={(e) => set({ trunks: e.target.checked ? [...c.trunks, t.name] : c.trunks.filter((n) => n !== t.name) })} />
+                {t.name} <span className="muted small">{t.host}</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className="settings-block">
+        <h3 className="strong">Ramais</h3>
+        <p className="muted small">Escolha os ramais vigiados com ★ na aba Ramais ({cfg.watch.length} hoje).</p>
+        <label className="check">
+          <input type="checkbox" checked={c.ext_any_device} onChange={(e) => set({ ext_any_device: e.target.checked })} />
+          Considerar registrado com qualquer aparelho (Linkus também), não só o telefone SIP
+        </label>
+      </section>
+      <section className="settings-block">
+        <h3 className="strong">Limites</h3>
+        <div className="form-grid">
+          <label className="field">
+            <span>Latência — atenção (ms)</span>
+            <input className="input mono" type="number" value={th.warn_ms} onChange={(e) => setTh({ warn_ms: Number(e.target.value) })} />
+          </label>
+          <label className="field">
+            <span>Latência — crítico (ms)</span>
+            <input className="input mono" type="number" value={th.crit_ms} onChange={(e) => setTh({ crit_ms: Number(e.target.value) })} />
+          </label>
+          <label className="field">
+            <span>Perda — atenção (%)</span>
+            <input className="input mono" type="number" step="0.5" value={th.warn_loss} onChange={(e) => setTh({ warn_loss: Number(e.target.value) })} />
+          </label>
+          <label className="field">
+            <span>Perda — crítico (%)</span>
+            <input className="input mono" type="number" step="0.5" value={th.crit_loss} onChange={(e) => setTh({ crit_loss: Number(e.target.value) })} />
+          </label>
+        </div>
+      </section>
+      {msg && <p className={msg.ok ? "txt--ok small" : "error small"}>{msg.text}</p>}
+      <div className="toolbar">
+        <button type="submit" className="btn btn--primary" disabled={busy}>
+          {busy ? <Loader2 size={14} className="spin" aria-hidden /> : <Save size={14} aria-hidden />} Salvar monitoramento
+        </button>
+      </div>
+    </form>
   );
 }

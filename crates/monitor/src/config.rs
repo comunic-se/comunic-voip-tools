@@ -56,6 +56,8 @@ pub enum CheckSpec {
         #[serde(default)]
         expect: Option<u16>,
     },
+    /// Rota até o destino (MTR): saltos, perda e latência; avisa quando o caminho muda.
+    Route { host: String },
     /// Link de internet: IP público (troca de IP/operadora) e velocidade agendada.
     Internet {
         /// De quantos em quantos minutos medir a velocidade (0 = nunca).
@@ -77,6 +79,7 @@ impl CheckSpec {
             CheckSpec::Tcp { .. } => "tcp",
             CheckSpec::Http { .. } => "http",
             CheckSpec::Internet { .. } => "internet",
+            CheckSpec::Route { .. } => "route",
         }
     }
     /// Endereço curto para a tela.
@@ -92,6 +95,7 @@ impl CheckSpec {
             }
             CheckSpec::Http { url, .. } => url.clone(),
             CheckSpec::Internet { .. } => "IP público e velocidade".into(),
+            CheckSpec::Route { host } => format!("rota até {host}"),
         }
     }
     pub fn default_interval(&self) -> u32 {
@@ -100,6 +104,7 @@ impl CheckSpec {
             CheckSpec::Tcp { .. } | CheckSpec::Http { .. } => 60,
             CheckSpec::Register { .. } => 300,
             CheckSpec::Internet { .. } => 300,
+            CheckSpec::Route { .. } => 300,
         }
     }
     fn validate(&self) -> Result<(), String> {
@@ -124,6 +129,7 @@ impl CheckSpec {
                 }
             }
             CheckSpec::Internet { .. } => Ok(()),
+            CheckSpec::Route { host } => empty(host, "o destino"),
         }
     }
 }
@@ -340,6 +346,130 @@ pub struct Pbx {
     /// Alertar queda de tronco.
     #[serde(default = "yes")]
     pub alert_trunks: bool,
+    /// O que acompanhar neste PABX.
+    #[serde(default)]
+    pub checks: PbxChecks,
+}
+
+/// Monitoramento escolhido para um PABX: infraestrutura da VM e seleção de troncos/ramais.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PbxChecks {
+    /// IP ou nome da VM para ping/rota (vazio = o host do endereço da API).
+    #[serde(default)]
+    pub vm_host: String,
+    /// Ping na VM (latência, perda, jitter, MOS).
+    #[serde(default = "yes")]
+    pub ping: bool,
+    /// Rota até a VM (MTR a cada 5 min; avisa se o caminho mudar).
+    #[serde(default = "yes")]
+    pub route: bool,
+    /// Portal web/API (HTTPS) respondendo e certificado.
+    #[serde(default = "yes")]
+    pub web: bool,
+    /// Serviço SIP do PABX respondendo (OPTIONS).
+    #[serde(default = "yes")]
+    pub sip: bool,
+    #[serde(default)]
+    pub sip_transport: Transport,
+    /// 0 = padrão do transporte (5060/5061).
+    #[serde(default)]
+    pub sip_port: u16,
+    /// true = todos os troncos; false = só os de `trunks`.
+    #[serde(default = "yes")]
+    pub trunks_all: bool,
+    #[serde(default)]
+    pub trunks: Vec<String>,
+    /// Ramal vigiado conta como registrado com qualquer aparelho (Linkus também), não só telefone SIP.
+    #[serde(default)]
+    pub ext_any_device: bool,
+    #[serde(default)]
+    pub thresholds: Thresholds,
+}
+
+impl Default for PbxChecks {
+    fn default() -> Self {
+        Self {
+            vm_host: String::new(),
+            ping: true,
+            route: true,
+            web: true,
+            sip: true,
+            sip_transport: Transport::Udp,
+            sip_port: 0,
+            trunks_all: true,
+            trunks: vec![],
+            ext_any_device: false,
+            thresholds: Thresholds::default(),
+        }
+    }
+}
+
+impl Pbx {
+    /// Host e porta do endereço da API.
+    pub fn api_host_port(&self) -> (String, u16) {
+        let base = crate::yeastar::base_url(&self.url);
+        let rest = base.split("://").nth(1).unwrap_or("").to_string();
+        let https = base.starts_with("https");
+        match rest.rsplit_once(':') {
+            Some((h, p)) => (h.to_string(), p.parse().unwrap_or(if https { 443 } else { 80 })),
+            None => (rest, if https { 443 } else { 80 }),
+        }
+    }
+
+    pub fn vm_host(&self) -> String {
+        let h = self.checks.vm_host.trim();
+        if h.is_empty() {
+            self.api_host_port().0
+        } else {
+            h.to_string()
+        }
+    }
+
+    /// Este tronco está selecionado para monitorar?
+    pub fn watches_trunk(&self, name: &str) -> bool {
+        self.alert_trunks && (self.checks.trunks_all || self.checks.trunks.iter().any(|t| t == name))
+    }
+
+    /// Verificações de infraestrutura geradas para este PABX (rodam no agendador do Monitor).
+    pub fn derived_targets(&self) -> Vec<Target> {
+        if !self.enabled {
+            return vec![];
+        }
+        let c = &self.checks;
+        let vm = self.vm_host();
+        let group = if self.group.trim().is_empty() { self.name.clone() } else { self.group.clone() };
+        let mk = |key: &str, label: &str, check: CheckSpec, interval_s: u32| Target {
+            id: format!("pbx:{}:{key}", self.id),
+            name: format!("{} · {label}", self.name),
+            group: group.clone(),
+            enabled: true,
+            interval_s,
+            check,
+            thresholds: c.thresholds,
+        };
+        let mut v = Vec::new();
+        if c.ping {
+            v.push(mk("vm", "VM (ping)", CheckSpec::Ping { host: vm.clone() }, 30));
+        }
+        if c.route {
+            v.push(mk("rota", "Rota até a VM", CheckSpec::Route { host: vm.clone() }, 300));
+        }
+        if c.web {
+            let (h, p) = self.api_host_port();
+            let tls = crate::yeastar::base_url(&self.url).starts_with("https");
+            v.push(mk("web", "Portal web/API", CheckSpec::Tcp { host: h, port: p, tls }, 60));
+        }
+        if c.sip {
+            let port = if c.sip_port == 0 { c.sip_transport.default_port() } else { c.sip_port };
+            v.push(mk(
+                "sip",
+                &format!("SIP {}", c.sip_transport.name()),
+                CheckSpec::Sip { server: format!("{vm}:{port}"), transport: c.sip_transport },
+                30,
+            ));
+        }
+        v
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -369,6 +499,13 @@ fn new_id() -> String {
 }
 
 impl Config {
+    /// Itens do Monitor mais as verificações geradas pelos PABX Yeastar.
+    pub fn all_targets(&self) -> Vec<Target> {
+        let mut v = self.targets.clone();
+        v.extend(self.pbx.iter().flat_map(Pbx::derived_targets));
+        v
+    }
+
     /// Lê `config.json` e junta as senhas de `secrets.json`.
     pub fn load(dir: &Path) -> Config {
         let mut c: Config = std::fs::read(dir.join("config.json"))
@@ -496,6 +633,8 @@ impl Config {
             p.watch = p.watch.iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
             p.watch.sort();
             p.watch.dedup();
+            p.checks.vm_host = p.checks.vm_host.trim().to_string();
+            p.checks.trunks.retain(|t| !t.trim().is_empty());
         }
         if new.targets.len() > 200 {
             return Err("Máximo de 200 itens monitorados.".into());

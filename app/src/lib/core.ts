@@ -688,7 +688,8 @@ export type CheckSpec =
   | { kind: "register"; server: string; transport: SipTransport; user: string; auth_user: string; domain: string; password: string }
   | { kind: "tcp"; host: string; port: number; tls: boolean }
   | { kind: "http"; url: string; expect: number | null }
-  | { kind: "internet"; speed_every_min: number };
+  | { kind: "internet"; speed_every_min: number }
+  | { kind: "route"; host: string };
 export type CheckKind = CheckSpec["kind"];
 
 export interface Thresholds {
@@ -743,6 +744,21 @@ export interface PbxConfig {
   enabled: boolean;
   watch: string[];
   alert_trunks: boolean;
+  checks: PbxChecks;
+}
+
+export interface PbxChecks {
+  vm_host: string;
+  ping: boolean;
+  route: boolean;
+  web: boolean;
+  sip: boolean;
+  sip_transport: SipTransport;
+  sip_port: number;
+  trunks_all: boolean;
+  trunks: string[];
+  ext_any_device: boolean;
+  thresholds: Thresholds;
 }
 
 export interface MonitorConfig {
@@ -779,6 +795,8 @@ export interface MonitorTargetView {
   last_ts: number | null;
   spark: (number | null)[];
   day: { uptime: number | null; avg_ms: number | null; loss: number | null; checks: number };
+  /** Gerado por um PABX Yeastar (id). */
+  owner: string | null;
 }
 
 export interface MonitorStatus {
@@ -859,6 +877,7 @@ export interface PbxTrunk {
   status: number;
   label: string;
   bad: boolean;
+  monitored: boolean;
 }
 
 export interface PbxSystem {
@@ -887,8 +906,13 @@ export interface PbxView {
   ext_online: number;
   sip_online: number;
   trunks_bad: number;
+  trunks_monitored: number;
+  watched_total: number;
+  watched_online: number;
+  api_ms: number | null;
   last_poll: number | null;
   since: number;
+  infra: MonitorTargetView[];
 }
 
 export const yeastar = {

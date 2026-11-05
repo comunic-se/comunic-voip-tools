@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
-use comunic_core::net::{br, ping, ports, resolve_v4, speed, stun};
+use comunic_core::net::{br, mtr, ping, ports, resolve_v4, speed, stun};
 use comunic_core::quality::Codec;
 use comunic_core::verdict::Level;
 use comunic_core::voip::{self, qualify, register, transport};
@@ -30,11 +30,87 @@ pub struct Outcome {
     pub extra: serde_json::Value,
 }
 
-/// Estado guardado entre verificações (só o tipo "internet" usa).
+/// Estado guardado entre verificações ("internet" e "rota").
 #[derive(Debug, Clone, Default)]
 pub struct Memory {
     pub public_ip: Option<String>,
     pub last_speed: Option<Instant>,
+    /// Caminho da última rota ("ip1 > ip2 > …").
+    pub last_path: Option<String>,
+}
+
+/// Rodadas de MTR por verificação de rota.
+const ROUTE_ROUNDS: u64 = 10;
+
+fn route(host: &str, th: &Thresholds, mem: &mut Memory) -> Outcome {
+    let Some(ip) = resolve_v4(host.trim()) else { return down("endereço não resolve (DNS)") };
+    let cancel = Cancel::new();
+    let mut last: Option<mtr::MtrSnapshot> = None;
+    mtr::run(ip, 30, Duration::from_millis(500), &cancel, |s| {
+        if s.round >= ROUTE_ROUNDS {
+            cancel.cancel();
+        }
+        last = Some(s.clone());
+    });
+    let Some(s) = last else { return down("rota não medida") };
+    let hops: Vec<serde_json::Value> = s
+        .hops
+        .iter()
+        .map(|h| {
+            serde_json::json!({
+                "ttl": h.ttl, "addr": h.addr.map(|a| a.to_string()), "host": h.host,
+                "loss": h.loss_pct, "avg": h.avg_ms, "worst": h.worst_ms,
+            })
+        })
+        .collect();
+    let path = s
+        .hops
+        .iter()
+        .map(|h| h.addr.map_or("?".to_string(), |a| a.to_string()))
+        .collect::<Vec<_>>()
+        .join(" > ");
+    let mut extra = serde_json::json!({ "hops": hops, "path": path, "ip": ip.to_string() });
+    if let Some(old) = &mem.last_path {
+        // compara só os saltos que responderam (os "?" variam de rodada em rodada)
+        let known = |p: &str| p.split(" > ").filter(|x| *x != "?").map(String::from).collect::<Vec<_>>();
+        if s.reached && known(old) != known(&path) {
+            extra["path_changed_from"] = old.clone().into();
+        }
+    }
+    if s.reached {
+        mem.last_path = Some(path);
+    }
+    let Some(dest) = s.hops.last().filter(|_| s.reached) else {
+        let mut o = down(format!("destino não respondeu ({} saltos)", s.hops.len()));
+        o.extra = extra;
+        return o;
+    };
+    let (mut level, mut reason) = lv(dest.avg_ms, Some(dest.loss_pct), th);
+    // o MTR aponta onde começa o problema
+    if level != Level::Ok {
+        if let Some(f) = s.findings.iter().find(|f| f.level >= Level::Warning) {
+            reason = format!("{reason} — {}", f.title.to_lowercase());
+        }
+    } else if let Some(f) = s.findings.iter().find(|f| f.level >= Level::Warning) {
+        level = Level::Warning;
+        reason = f.title.to_lowercase();
+    }
+    Outcome {
+        ok: true,
+        level,
+        ms: dest.avg_ms,
+        loss: Some(dest.loss_pct),
+        jitter: Some(dest.jitter_ms),
+        mos: None,
+        detail: format!(
+            "{} {} · {} ms",
+            s.hops.len(),
+            if s.hops.len() == 1 { "salto" } else { "saltos" },
+            br(dest.avg_ms.unwrap_or(0.0), 0)
+        ),
+        reason,
+        extra,
+    }
 }
 
 fn lv(ms: Option<f64>, loss: Option<f64>, t: &Thresholds) -> (Level, String) {
@@ -122,7 +198,8 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
                     }
                     o
                 }
-                Err(e) => down(format!("SIP sem resposta ({e})")),
+                Err(e) if e == "sem resposta" => down("o PABX não respondeu SIP (OPTIONS)"),
+                Err(e) => down(format!("SIP: {e}")),
             }
         }
         CheckSpec::Register { server, transport: tr, user, auth_user, domain, password } => {
@@ -225,6 +302,7 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
             }
             o
         }
+        CheckSpec::Route { host } => route(host, th, mem),
         CheckSpec::Internet { speed_every_min } => {
             let Some(ip) = stun::public_ip().map(|i| i.to_string()) else {
                 return down("sem IP público (STUN não respondeu)");

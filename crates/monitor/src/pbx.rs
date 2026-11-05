@@ -5,7 +5,7 @@
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use comunic_core::verdict::Level;
@@ -25,6 +25,8 @@ pub struct TrunkView {
     pub trunk: Trunk,
     pub label: &'static str,
     pub bad: bool,
+    /// Selecionado para monitorar.
+    pub monitored: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -47,9 +49,17 @@ pub struct PbxView {
     pub ext_total: usize,
     pub ext_online: usize,
     pub sip_online: usize,
+    /// Troncos monitorados fora do ar.
     pub trunks_bad: usize,
+    pub trunks_monitored: usize,
+    pub watched_total: usize,
+    pub watched_online: usize,
+    /// Tempo da última consulta à API (ms).
+    pub api_ms: Option<f64>,
     pub last_poll: Option<i64>,
     pub since: i64,
+    /// Verificações de infraestrutura (VM, rota, portal, SIP) — preenchidas pelo Monitor.
+    pub infra: Vec<crate::engine::TargetView>,
 }
 
 impl PbxView {
@@ -72,8 +82,13 @@ impl PbxView {
             ext_online: 0,
             sip_online: 0,
             trunks_bad: 0,
+            trunks_monitored: 0,
+            watched_total: p.watch.len(),
+            watched_online: 0,
+            api_ms: None,
             last_poll: None,
             since: now(),
+            infra: vec![],
         }
     }
 }
@@ -90,8 +105,8 @@ pub struct Change {
 /// Compara troncos e ramais vigiados. `first` = primeira leitura (só avisa o que já está ruim).
 pub fn diff(cfg: &Pbx, old: &PbxView, trunks: &[Trunk], exts: &[Extension], first: bool) -> Vec<Change> {
     let mut out = Vec::new();
-    if cfg.alert_trunks {
-        for t in trunks {
+    {
+        for t in trunks.iter().filter(|t| cfg.watches_trunk(&t.name)) {
             let (label, bad) = yeastar::trunk_status(t.status);
             let was = old.trunks.iter().find(|o| o.trunk.name == t.name).map(|o| o.bad);
             match (was, bad) {
@@ -113,14 +128,18 @@ pub fn diff(cfg: &Pbx, old: &PbxView, trunks: &[Trunk], exts: &[Extension], firs
     }
     for w in &cfg.watch {
         let Some(e) = exts.iter().find(|e| &e.number == w) else { continue };
-        let was = old.extensions.iter().find(|o| &o.number == w).map(|o| o.sip);
+        let was = old.extensions.iter().find(|o| &o.number == w).map(|o| registered(cfg, o));
         let who = if e.name.is_empty() { e.number.clone() } else { format!("{} ({})", e.number, e.name) };
-        match (was, e.sip) {
+        match (was, registered(cfg, e)) {
             (Some(true), false) | (None, false) => out.push(Change {
                 level: Level::Warning,
                 kind: "degraded",
                 title: format!("{}: ramal {who} desregistrou", cfg.name),
-                detail: "o telefone SIP não está registrado no PABX".into(),
+                detail: if cfg.checks.ext_any_device {
+                    "nenhum aparelho (telefone ou Linkus) registrado".into()
+                } else {
+                    "o telefone SIP não está registrado no PABX".into()
+                },
             }),
             (Some(false), true) if !first => out.push(Change {
                 level: Level::Ok,
@@ -134,32 +153,47 @@ pub fn diff(cfg: &Pbx, old: &PbxView, trunks: &[Trunk], exts: &[Extension], firs
     out
 }
 
+/// O ramal conta como registrado? (telefone SIP, ou qualquer aparelho se assim configurado)
+fn registered(cfg: &Pbx, e: &Extension) -> bool {
+    if cfg.checks.ext_any_device {
+        e.any_online()
+    } else {
+        e.sip
+    }
+}
+
 /// Aplica uma leitura completa: troncos, ramais, contagens e o nível geral.
-fn apply(v: &mut PbxView, trunks: Vec<Trunk>, exts: Vec<Extension>) {
+fn apply(v: &mut PbxView, cfg: &Pbx, trunks: Vec<Trunk>, exts: Vec<Extension>) {
     v.trunks = trunks
         .into_iter()
         .map(|t| {
             let (label, bad) = yeastar::trunk_status(t.status);
-            TrunkView { trunk: t, label, bad }
+            let monitored = cfg.watches_trunk(&t.name);
+            TrunkView { trunk: t, label, bad, monitored }
         })
         .collect();
     v.extensions = exts;
-    recount(v);
+    recount(v, cfg);
 }
 
-fn recount(v: &mut PbxView) {
+fn recount(v: &mut PbxView, cfg: &Pbx) {
+    v.watch = cfg.watch.clone();
+    for t in &mut v.trunks {
+        t.monitored = cfg.watches_trunk(&t.trunk.name);
+    }
     v.ext_total = v.extensions.len();
     v.ext_online = v.extensions.iter().filter(|e| e.any_online()).count();
     v.sip_online = v.extensions.iter().filter(|e| e.sip).count();
-    v.trunks_bad = v.trunks.iter().filter(|t| t.bad).count();
-    let watched_off: Vec<&str> = v
-        .watch
-        .iter()
-        .filter(|w| v.extensions.iter().any(|e| &e.number == *w && !e.sip))
-        .map(String::as_str)
-        .collect();
+    v.trunks_monitored = v.trunks.iter().filter(|t| t.monitored).count();
+    v.trunks_bad = v.trunks.iter().filter(|t| t.monitored && t.bad).count();
+    let watched: Vec<&Extension> = v.extensions.iter().filter(|e| v.watch.contains(&e.number)).collect();
+    v.watched_total = watched.len();
+    v.watched_online = watched.iter().filter(|e| registered(cfg, e)).count();
+    let watched_off: Vec<&str> =
+        watched.iter().filter(|e| !registered(cfg, e)).map(|e| e.number.as_str()).collect();
     let (status, reason) = if v.trunks_bad > 0 {
-        let names: Vec<&str> = v.trunks.iter().filter(|t| t.bad).map(|t| t.trunk.name.as_str()).collect();
+        let names: Vec<&str> =
+            v.trunks.iter().filter(|t| t.monitored && t.bad).map(|t| t.trunk.name.as_str()).collect();
         (Level::Critical, format!("tronco fora: {}", names.join(", ")))
     } else if !watched_off.is_empty() {
         (Level::Warning, format!("ramal sem registro: {}", watched_off.join(", ")))
@@ -174,7 +208,7 @@ fn recount(v: &mut PbxView) {
 }
 
 struct Worker {
-    cfg: Pbx,
+    cfg: Arc<RwLock<Pbx>>,
     stop: Arc<AtomicBool>,
     poke: Arc<AtomicBool>,
     view: Arc<Mutex<PbxView>>,
@@ -189,9 +223,24 @@ impl Manager {
     /// Liga, desliga e reinicia os acompanhamentos conforme a configuração.
     pub fn sync(&self, list: &[Pbx], m: Weak<Monitor>) {
         let mut w = self.workers.lock().unwrap();
+        // Mudou só a seleção (troncos, ramais, verificações): atualiza sem reconectar.
+        let same_link = |a: &Pbx, b: &Pbx| {
+            a.url == b.url
+                && a.client_id == b.client_id
+                && a.client_secret == b.client_secret
+                && a.insecure_tls == b.insecure_tls
+        };
         w.retain(|id, wk| {
-            let keep = list.iter().any(|p| &p.id == id && *p == wk.cfg && p.enabled);
-            if !keep {
+            let new = list.iter().find(|p| &p.id == id && p.enabled);
+            let keep = new.is_some_and(|p| same_link(p, &wk.cfg.read().unwrap()));
+            if keep {
+                let p = new.unwrap().clone();
+                let mut v = wk.view.lock().unwrap();
+                v.name = p.name.clone();
+                v.group = p.group.clone();
+                recount(&mut v, &p);
+                *wk.cfg.write().unwrap() = p;
+            } else {
                 wk.stop.store(true, Ordering::Relaxed);
             }
             keep
@@ -201,7 +250,7 @@ impl Manager {
                 continue;
             }
             let wk = Worker {
-                cfg: p.clone(),
+                cfg: Arc::new(RwLock::new(p.clone())),
                 stop: Arc::new(AtomicBool::new(false)),
                 poke: Arc::new(AtomicBool::new(true)),
                 view: Arc::new(Mutex::new(PbxView::new(p))),
@@ -253,7 +302,8 @@ fn emit(m: &Weak<Monitor>, p: &Pbx, changes: Vec<Change>) {
 }
 
 fn spawn(wk: &Worker, m: Weak<Monitor>) {
-    let cfg = wk.cfg.clone();
+    let shared = Arc::clone(&wk.cfg);
+    let cfg = shared.read().unwrap().clone();
     let (stop, poke, view) = (Arc::clone(&wk.stop), Arc::clone(&wk.poke), Arc::clone(&wk.view));
     let client =
         Arc::new(Mutex::new(Client::new(&cfg.url, &cfg.client_id, &cfg.client_secret, cfg.insecure_tls)));
@@ -261,8 +311,8 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
 
     // Consultas periódicas
     {
-        let (cfg, stop, view, client, m, auth_ok) = (
-            cfg.clone(),
+        let (shared, stop, view, client, m, auth_ok) = (
+            Arc::clone(&shared),
             Arc::clone(&stop),
             Arc::clone(&view),
             Arc::clone(&client),
@@ -281,6 +331,8 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                     continue;
                 }
                 next = Instant::now() + POLL;
+                let cfg = shared.read().unwrap().clone();
+                let t0 = Instant::now();
                 let res = {
                     let mut c = client.lock().unwrap();
                     let sys = if sys_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
@@ -293,6 +345,10 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                 match res {
                     Ok((sys, trunks, exts)) => {
                         auth_ok.store(true, Ordering::Relaxed);
+                        // tempo médio por consulta (2 a 3 chamadas à API)
+                        let api_ms =
+                            t0.elapsed().as_secs_f64() * 1000.0 / if sys.is_some() { 3.0 } else { 2.0 };
+                        view.lock().unwrap().api_ms = Some(api_ms);
                         if sys.is_some() {
                             sys_at = Some(Instant::now());
                         }
@@ -304,7 +360,7 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                             }
                             v.error = None;
                             v.last_poll = Some(now());
-                            apply(&mut v, trunks, exts);
+                            apply(&mut v, &cfg, trunks, exts);
                             ch
                         };
                         first = false;
@@ -383,6 +439,7 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
             };
             view.lock().unwrap().live = true;
             let r = yeastar::listen(&url, cfg.insecure_tls, &stop, |ev| {
+                let cfg = shared.read().unwrap().clone();
                 let changes = {
                     let mut v = view.lock().unwrap();
                     let before = v.clone();
@@ -412,7 +469,7 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                     }
                     let trunks: Vec<Trunk> = v.trunks.iter().map(|t| t.trunk.clone()).collect();
                     let exts = v.extensions.clone();
-                    recount(&mut v);
+                    recount(&mut v, &cfg);
                     diff(&cfg, &before, &trunks, &exts, false)
                 };
                 emit(&m, &cfg, changes);
@@ -441,6 +498,7 @@ mod tests {
             enabled: true,
             watch: vec!["1001".into()],
             alert_trunks: true,
+            checks: Default::default(),
         }
     }
 
@@ -459,7 +517,7 @@ mod tests {
         // primeira leitura: tudo bem, nada a avisar
         let ch = diff(&p, &v, &[trunk("Operadora", 1)], &[ext("1001", true), ext("1002", false)], true);
         assert!(ch.is_empty());
-        apply(&mut v, vec![trunk("Operadora", 1)], vec![ext("1001", true), ext("1002", false)]);
+        apply(&mut v, &p, vec![trunk("Operadora", 1)], vec![ext("1001", true), ext("1002", false)]);
         assert_eq!(v.status, Level::Ok);
         assert_eq!((v.ext_total, v.sip_online), (2, 1));
         // tronco cai e ramal vigiado desregistra (o 1002 não é vigiado)
@@ -468,11 +526,33 @@ mod tests {
         assert_eq!(ch[0].title, "Matriz: tronco Operadora caiu");
         assert_eq!(ch[0].level, Level::Critical);
         assert!(ch[1].title.contains("ramal 1001"));
-        apply(&mut v, vec![trunk("Operadora", 41)], vec![ext("1001", false)]);
+        apply(&mut v, &p, vec![trunk("Operadora", 41)], vec![ext("1001", false)]);
         assert_eq!(v.status, Level::Critical);
         assert!(v.reason.contains("Operadora"));
         // volta
         let ch = diff(&p, &v, &[trunk("Operadora", 2)], &[ext("1001", true)], false);
         assert!(ch.iter().all(|c| c.kind == "recovered") && ch.len() == 2);
+    }
+
+    #[test]
+    fn only_selected_trunks_and_derived_checks() {
+        let mut p = pbx();
+        p.checks.trunks_all = false;
+        p.checks.trunks = vec!["Vivo".into()];
+        let mut v = PbxView::new(&p);
+        apply(&mut v, &p, vec![trunk("Vivo", 1), trunk("Claro", 1)], vec![]);
+        // Claro não é monitorado: cair não gera evento nem muda o status
+        let ch = diff(&p, &v, &[trunk("Vivo", 1), trunk("Claro", 42)], &[], false);
+        assert!(ch.is_empty());
+        apply(&mut v, &p, vec![trunk("Vivo", 1), trunk("Claro", 42)], vec![]);
+        assert_eq!((v.trunks_bad, v.trunks_monitored, v.status), (0, 1, Level::Ok));
+        // verificações de infraestrutura geradas para a VM
+        p.url = "https://pabx.cliente.com.br:8088".into();
+        p.checks.sip_transport = comunic_core::voip::Transport::Tls;
+        let t = p.derived_targets();
+        let ids: Vec<&str> = t.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["pbx:p1:vm", "pbx:p1:rota", "pbx:p1:web", "pbx:p1:sip"]);
+        assert_eq!(t[3].check.address(), "pabx.cliente.com.br:5061 · TLS");
+        assert_eq!(t[2].check.address(), "pabx.cliente.com.br:8088 · TLS");
     }
 }

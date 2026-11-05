@@ -154,6 +154,8 @@ pub struct TargetView {
     pub last_ts: Option<i64>,
     pub spark: Vec<Option<f64>>,
     pub day: Summary,
+    /// Gerado por um PABX Yeastar (id): edita-se no menu Yeastar.
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -232,7 +234,26 @@ impl Monitor {
 
     /// Situação de cada PABX Yeastar.
     pub fn pbx_views(&self) -> Vec<crate::pbx::PbxView> {
-        self.pbx.views(&self.config().pbx)
+        let mut views = self.pbx.views(&self.config().pbx);
+        let status = self.status();
+        for v in &mut views {
+            v.infra = status
+                .targets
+                .iter()
+                .filter(|t| t.owner.as_deref() == Some(v.id.as_str()))
+                .cloned()
+                .collect();
+            // o pior entre API/troncos/ramais e a infraestrutura
+            if let Some(worst) = v.infra.iter().filter(|t| t.status > v.status).max_by_key(|t| t.status) {
+                v.status = worst.status;
+                v.reason = format!(
+                    "{}: {}",
+                    worst.name.split(" · ").last().unwrap_or(""),
+                    if worst.reason.is_empty() { "sem resposta" } else { &worst.reason }
+                );
+            }
+        }
+        views
     }
 
     /// Registra quem recebe cada evento (notificação do app).
@@ -394,12 +415,13 @@ impl Monitor {
         *self.cfg.write().unwrap() = c.clone();
         // alvos alterados recomeçam do zero
         let mut st = self.states.lock().unwrap();
-        for t in &c.targets {
-            if old.targets.iter().find(|o| o.id == t.id).is_some_and(|o| o.check != t.check) {
+        let (all, old_all) = (c.all_targets(), old.all_targets());
+        for t in &all {
+            if old_all.iter().find(|o| o.id == t.id).is_some_and(|o| o.check != t.check) {
                 st.remove(&t.id);
             }
         }
-        st.retain(|id, _| c.targets.iter().any(|t| &t.id == id));
+        st.retain(|id, _| all.iter().any(|t| &t.id == id));
         Ok(c)
     }
 
@@ -416,14 +438,14 @@ impl Monitor {
             let cfg = self.config();
             if last_prune.elapsed() >= Duration::from_secs(3600) {
                 last_prune = Instant::now();
-                let keep: Vec<String> = cfg.targets.iter().map(|t| t.id.clone()).collect();
+                let keep: Vec<String> = cfg.all_targets().iter().map(|t| t.id.clone()).collect();
                 let mut keep = keep;
                 keep.push("_monitor".into());
                 keep.extend(cfg.pbx.iter().map(|p| format!("pbx:{}", p.id)));
                 self.store.prune(now(), cfg.retention_days, &keep);
             }
             self.maybe_report(&cfg);
-            for t in cfg.targets.iter().filter(|t| t.enabled) {
+            for t in cfg.all_targets().iter().filter(|t| t.enabled) {
                 if self.running.load(Ordering::Relaxed) >= MAX_PARALLEL {
                     break;
                 }
@@ -465,6 +487,15 @@ impl Monitor {
             }
         }
         self.running.fetch_sub(1, Ordering::Relaxed);
+        if let Some(from) = o.extra.get("path_changed_from").and_then(|v| v.as_str()) {
+            let to = o.extra.get("path").and_then(|v| v.as_str()).unwrap_or("?");
+            events.push(Transition {
+                level: Level::Warning,
+                kind: "route_changed",
+                title: format!("{}: a rota mudou", t.name),
+                detail: format!("antes {from}; agora {to}"),
+            });
+        }
         if let Some(from) = o.extra.get("ip_changed_from").and_then(|v| v.as_str()) {
             let to = o.extra.get("public_ip").and_then(|v| v.as_str()).unwrap_or("?");
             events.push(Transition {
@@ -503,7 +534,7 @@ impl Monitor {
         let day = now() - 86_400;
         let states = self.states.lock().unwrap();
         let targets = cfg
-            .targets
+            .all_targets()
             .iter()
             .map(|t| {
                 let s = states.get(&t.id);
@@ -522,6 +553,7 @@ impl Monitor {
                     last_ts: s.and_then(|s| s.last_ts),
                     spark: self.store.recent(&t.id, 40),
                     day: self.store.summary(&t.id, day),
+                    owner: t.id.strip_prefix("pbx:").and_then(|r| r.split(':').next()).map(String::from),
                 }
             })
             .collect();
