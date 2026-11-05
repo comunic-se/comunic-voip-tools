@@ -1,0 +1,24 @@
+[package]
+name = "comunic-phone"
+description = "Discador (softphone) do Comunic - Voip Tools: SIP, RTP, codecs, áudio e SRTP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+comunic-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+aes = "0.8"
+ctr = "0.9"
+hmac = "0.12"
+sha1 = "0.10"
+base64 = "0.22"
+getrandom = "0.2"
+cpal = "0.15"
+
+[dev-dependencies]
+getrandom = "0.2"
+native-tls = "0.2"

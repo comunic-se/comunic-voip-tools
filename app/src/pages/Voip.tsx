@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, KeyRound, Phone, Timer } from "lucide-react";
 import { Tabs } from "../components/ui";
 import { Discador } from "./voip/Discador";
@@ -28,7 +28,20 @@ export function Voip() {
     } catch {
       /* sem armazenamento: só nesta sessão */
     }
+    window.dispatchEvent(new CustomEvent("comunic:voip-aba", { detail: t }));
   };
+  // avisa o app qual aba está aberta (para não repetir a chamada recebida em cima do discador)
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("comunic:voip-aba", { detail: tab }));
+  }, [tab]);
+  useEffect(() => {
+    const go = (e: Event) => {
+      const t = (e as CustomEvent<Tab>).detail;
+      if (tabs.includes(t)) setTab(t);
+    };
+    window.addEventListener("comunic:voip-aba", go);
+    return () => window.removeEventListener("comunic:voip-aba", go);
+  }, []);
   return (
     <div className="page">
       <header className="page__head">

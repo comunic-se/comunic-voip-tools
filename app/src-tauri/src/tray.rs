@@ -82,7 +82,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                     );
                 }
             }
-            "sair" => app.exit(0),
+            "sair" => {
+                crate::phone::shutdown(app);
+                app.exit(0)
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, e| {

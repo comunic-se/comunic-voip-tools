@@ -33,7 +33,7 @@ Substitui as 9 ferramentas usadas hoje e acrescenta o veredito em português cla
 - Servidor de testes da Comunic: SIP ALG, eco RTP, DSCP e NAT.
 - Relatório HTML/PDF, histórico local, atualização automática, licenciamento.
 
-**Fora da v1:** módulo Yeastar, console central/agente remoto, macOS e celular, softphone completo.
+**Fora da v1:** console central/agente remoto, macOS e celular. (O módulo Yeastar e o softphone completo entraram antes do previsto.)
 
 ## Tecnologias
 

@@ -138,7 +138,10 @@ export function Registro() {
 }
 
 /** Troca de mensagens SIP entre o computador e o PABX, com o texto completo ao clicar. */
-export function Ladder({ lines }: { lines: RegisterResult["ladder"] }) {
+/** `base` (epoch em ms) mostra a hora de cada mensagem em vez do tempo desde a primeira. */
+export function Ladder({ lines, base }: { lines: RegisterResult["ladder"]; base?: number }) {
+  const time = (t: number) =>
+    base != null ? new Date(base + t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : `${br(t, 0)} ms`;
   if (!lines.length) return null;
   return (
     <div className="ladder" aria-label="Troca de mensagens SIP">
@@ -149,12 +152,12 @@ export function Ladder({ lines }: { lines: RegisterResult["ladder"] }) {
       {lines.map((l, i) =>
         l.dir === "note" ? (
           <p key={i} className="ladder__note muted small">
-            <span className="mono">{br(l.t_ms, 0)} ms</span> {l.summary}
+            <span className="mono">{time(l.t_ms)}</span> {l.summary}
           </p>
         ) : (
           <details key={i} className={`ladder__msg ladder__msg--${l.dir}`}>
             <summary>
-              <span className="ladder__time mono">{br(l.t_ms, 0)} ms</span>
+              <span className="ladder__time mono">{time(l.t_ms)}</span>
               <span className="ladder__arrow">
                 <span className="ladder__label">{l.summary}</span>
               </span>

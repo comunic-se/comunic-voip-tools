@@ -8,6 +8,8 @@ import { Voip } from "./pages/Voip";
 import { Yeastar } from "./pages/Yeastar";
 import { Monitor } from "./pages/Monitor";
 import { core } from "./lib/core";
+import { startPhone } from "./lib/phone";
+import { CallPill, PhoneOverlay } from "./components/PhoneOverlay";
 
 type Theme = "escuro" | "claro";
 
@@ -49,7 +51,16 @@ export function App() {
   }, []);
   useEffect(() => {
     core.engineVersion().then(setVersion).catch(() => setVersion(null));
+    // o discador fica ligado o tempo todo: chamadas recebidas aparecem em qualquer tela
+    startPhone();
   }, []);
+  const [voipTab, setVoipTab] = useState<string>("");
+  useEffect(() => {
+    const t = (e: Event) => setVoipTab((e as CustomEvent<string>).detail);
+    window.addEventListener("comunic:voip-aba", t);
+    return () => window.removeEventListener("comunic:voip-aba", t);
+  }, []);
+  const onDialer = page === "voip" && voipTab === "discador";
 
   return (
     <div className="shell">
@@ -63,6 +74,7 @@ export function App() {
             <kbd>Ctrl K</kbd>
           </label>
           <div className="topbar__right">
+            <CallPill onDialer={onDialer} />
             <span className="mono muted small">{version ? `v${version}` : "modo navegador"}</span>
             <button
               type="button"
@@ -82,6 +94,7 @@ export function App() {
         {keep("voip", <Voip />)}
         {keep("yeastar", <Yeastar active={page === "yeastar"} />)}
       </main>
+      <PhoneOverlay onDialer={onDialer} />
     </div>
   );
 }

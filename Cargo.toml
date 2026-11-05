@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/monitor", "crates/cli", "app/src-tauri"]
+members = ["crates/core", "crates/monitor", "crates/phone", "crates/cli", "app/src-tauri"]
 
 [workspace.package]
 version = "0.3.0"
@@ -15,6 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 comunic-core = { path = "crates/core" }
 comunic-monitor = { path = "crates/monitor" }
+comunic-phone = { path = "crates/phone" }
 
 [profile.release]
 lto = true

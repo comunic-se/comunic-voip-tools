@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 comunic-core.workspace = true
 comunic-monitor.workspace = true
+comunic-phone.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-png"] }

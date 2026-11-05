@@ -39,7 +39,7 @@ pub fn get(app: &AppHandle) -> Result<Arc<Monitor>, String> {
     Ok(m)
 }
 
-fn running(app: &AppHandle) -> Option<Arc<Monitor>> {
+pub fn running(app: &AppHandle) -> Option<Arc<Monitor>> {
     app.state::<MonitorState>().0.lock().unwrap().clone()
 }
 

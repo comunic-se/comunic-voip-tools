@@ -3,6 +3,7 @@
 
 mod commands;
 mod monitor;
+mod phone;
 mod tray;
 
 use tauri::{Manager, WindowEvent};
@@ -21,12 +22,14 @@ fn main() {
         ))
         .manage(commands::Jobs::default())
         .manage(monitor::MonitorState::default())
+        .manage(phone::PhoneState::default())
         .setup(move |app| {
             // Sem bandeja (alguns Linux sem AppIndicator): o app funciona normalmente, só não fica na bandeja.
             if let Err(e) = tray::setup(app.handle()) {
                 eprintln!("bandeja indisponível: {e}");
             }
             monitor::boot(app.handle());
+            phone::boot(app.handle());
             if !minimized || !tray::available(app.handle()) {
                 tray::show(app.handle());
             }
@@ -105,6 +108,31 @@ fn main() {
             monitor::pbx_status,
             monitor::pbx_refresh,
             monitor::pbx_test,
+            phone::phone_snapshot,
+            phone::phone_config,
+            phone::phone_save_config,
+            phone::phone_dial,
+            phone::phone_answer,
+            phone::phone_reject,
+            phone::phone_hangup,
+            phone::phone_hold,
+            phone::phone_mute,
+            phone::phone_dtmf,
+            phone::phone_transfer,
+            phone::phone_attended,
+            phone::phone_conference,
+            phone::phone_split,
+            phone::phone_reregister,
+            phone::phone_history,
+            phone::phone_clear_history,
+            phone::phone_contacts,
+            phone::phone_save_contact,
+            phone::phone_delete_contact,
+            phone::phone_trace,
+            phone::phone_clear_trace,
+            phone::phone_devices,
+            phone::phone_test_speaker,
+            phone::phone_directory,
         ])
         .run(tauri::generate_context!())
         .expect("não foi possível iniciar o Comunic - Voip Tools");

@@ -82,7 +82,17 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 - Aba **Saúde** com tudo num lugar: API, VM, rota (saltos), portal, SIP, troncos e ramais vigiados, com disponibilidade de 24 h.
 - MTR em um clique até o servidor de cada tronco ou até a VM.
 
-**A caminho:** discador (softphone), captura SIP/RTP e relatórios — ver o [roadmap](docs/ROADMAP.md).
+**Já funcionando — Discador (menu VoIP):**
+
+- **Softphone completo** com pilha SIP própria: vários ramais ao mesmo tempo (UDP, TCP ou TLS), registro com digest MD5/SHA-256, NAT tratado pelo rport e RTP simétrico.
+- **Chamadas:** ligar, atender, recusar, mudo, espera, DTMF (RFC 2833/4733 ou SIP INFO), chamada em espera, rediscar, caixa postal com aviso de recado (MWI), não perturbe e atendimento automático (inclusive interfone/paging da Yeastar).
+- **Transferência cega e assistida** (REFER com Replaces), receber transferências e **conferência a 3** mixada no próprio computador.
+- **Áudio:** G.722 (HD), G.711 A-law e µ-law, microfone e fone escolhidos, buffer de jitter adaptativo e disfarce de perda; **SRTP** (AES_CM_128_HMAC_SHA1_80, conferido com a libsrtp) obrigatório ou opcional.
+- **Qualidade ao vivo de cada chamada:** MOS, jitter, perda na descida e na subida (RTCP), RTT e buffer — e o aviso de "áudio mudo" quando o RTP não chega (NAT, firewall ou SIP ALG).
+- **Histórico** de chamadas (com MOS médio), **contatos** do computador e os **ramais da Yeastar** do Monitor com presença; **log SIP** de cada conta para o técnico.
+- Chamada recebida aparece em qualquer tela e na bandeja, com a janela fechada.
+
+**A caminho:** Opus, teste de RTP com eco no Servidor Comunic, captura SIP/RTP e relatórios — ver o [roadmap](docs/ROADMAP.md).
 
 Substitui: Advanced IP Scanner, WinMTR, SIP ALG Detector, ping, ipconfig, netstat, nc/nmap, Wireshark/tcpdump e speedtest.
 
@@ -92,6 +102,7 @@ Substitui: Advanced IP Scanner, WinMTR, SIP ALG Detector, ping, ipconfig, netsta
 crates/
   core/         motor de diagnóstico (Rust) — todos os testes, pilha SIP e regras
   monitor/      monitor 24/7: agendamento, histórico (SQLite) e alertas
+  phone/        discador: agente SIP, RTP/SRTP, codecs, áudio, histórico e contatos
   cli/          linha de comando
   probe/        servidor de testes da Comunic (VPS Magalu Cloud)
 app/            interface desktop (Tauri 2 + React + TypeScript)
@@ -123,7 +134,10 @@ cargo test --workspace
 ```
 
 Requisitos: Rust estável (MSVC no Windows), Node.js LTS + pnpm, Python 3.12+, Git e GitHub CLI.
-No Linux, as dependências do Tauri: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`.
+No Linux, as dependências do Tauri e do áudio: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libasound2-dev`.
+Na primeira chamada o Firewall do Windows pergunta se o app pode usar a rede: permita em redes privadas (é o áudio RTP).
+
+Laboratório do discador sem PABX: `cargo run -p comunic-phone --example lab` sobe um PABX de mentira em `127.0.0.1:5090` e dois ramais-robô (1002 e 1003) que atendem sozinhos; cadastre no app o ramal 1001, senha `SenhaForte1`.
 Para captura de pacotes no Windows: [Npcap](https://npcap.com) gratuito (o pktmon nativo é usado quando o Npcap não está instalado).
 
 ## Equipe
