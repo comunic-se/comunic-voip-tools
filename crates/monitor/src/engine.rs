@@ -637,7 +637,11 @@ mod tests {
             thresholds: Default::default(),
         });
         m.set_config(cfg).unwrap();
-        std::thread::sleep(Duration::from_millis(2500));
+        // no Windows a porta local fechada leva ~2 s para recusar: espera até 10 s
+        let until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < until && m.status().targets.iter().any(|t| t.status == Level::NoData) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
         let s = m.status();
         assert_eq!(s.targets[0].status, Level::Ok, "{:?}", s.targets[0]);
         assert_eq!(s.targets[1].status, Level::Critical);
