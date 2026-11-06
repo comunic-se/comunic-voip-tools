@@ -278,6 +278,7 @@ impl Monitor {
                 let (s, txt, html) =
                     crate::alerts::events_email(&self.host, &batch, cfg.alerts.email.tz_offset_min);
                 if let Err(e) = crate::alerts::send_email(&cfg.alerts.email, &s, &txt, &html) {
+                    log::error!("e-mail de alerta não enviado: {e}");
                     self.store.add_event(
                         "_monitor",
                         now(),
@@ -299,6 +300,7 @@ impl Monitor {
             return;
         }
         if let Err(err) = crate::alerts::post(&a.webhook_url, &self.payload(t, e)) {
+            log::error!("webhook não enviado: {err}");
             self.store.add_event(
                 "_monitor",
                 now(),
@@ -386,6 +388,7 @@ impl Monitor {
         let _ = std::fs::write(&mark, day.to_string());
         let (s, txt, html) = self.report();
         if let Err(err) = crate::alerts::send_email(e, &s, &txt, &html) {
+            log::error!("relatório diário não enviado: {err}");
             self.store.add_event(
                 "_monitor",
                 now(),

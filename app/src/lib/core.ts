@@ -1,6 +1,7 @@
 // Ponte com o motor em Rust (comandos Tauri). Fora do app (navegador em `pnpm dev`)
 // as chamadas falham com uma mensagem clara, e a interface continua navegável.
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { invokeLogged } from "./log";
 
 export type Level = "no_data" | "ok" | "warning" | "critical";
 export type Codec = "g711" | "g722" | "g729" | "opus";
@@ -208,7 +209,7 @@ export const inApp = () => "__TAURI_INTERNALS__" in window;
 
 function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!inApp()) return Promise.reject(new Error("Abra pelo aplicativo para rodar os testes."));
-  return invoke<T>(cmd, args);
+  return invokeLogged<T>(cmd, args);
 }
 
 function channel<T>(on: (e: T) => void): Channel<T> {

@@ -1,6 +1,6 @@
 // Discador (softphone): tipos, comandos e o estado ao vivo vindo do motor (evento "phone").
 import { useSyncExternalStore } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invokeLogged } from "./log";
 import { listen } from "@tauri-apps/api/event";
 import { inApp, type SipTransport } from "./core";
 
@@ -175,7 +175,7 @@ const names: Record<string, string> = {};
 
 function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!inApp()) return Promise.reject(new Error("Abra pelo aplicativo para usar o discador."));
-  return invoke<T>(cmd, args);
+  return invokeLogged<T>(cmd, args);
 }
 
 export const phone = {

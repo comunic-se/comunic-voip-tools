@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, FileUp, Globe, Network, Phone, Plus, Server, ShieldCheck, X } from "lucide-react";
 import {
   core,
@@ -16,6 +16,7 @@ import {
 import { Pill } from "../components/ui";
 import { ToolDrawer, type Tool } from "../components/ToolDrawer";
 import { TargetEditor, kindLabel, newTarget } from "./monitor/TargetEditor";
+import { notify } from "../lib/phone";
 import { Settings } from "./monitor/Settings";
 import { Detail, ms } from "./monitor/Detail";
 
@@ -46,7 +47,14 @@ export function Monitor({ active }: { active: boolean }) {
   const [prefs, setPrefs] = useState<AppPrefs | null>(null);
   const [status, setStatus] = useState<MonitorStatus | null>(null);
   const [config, setConfig] = useState<MonitorConfig | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErrState] = useState<string | null>(null);
+  const lastErr = useRef<string | null>(null);
+  // o erro também vira aviso flutuante (a mensagem do topo pode estar fora da tela)
+  const setErr = (e: string | null) => {
+    if (e && e !== lastErr.current) notify("error", e);
+    lastErr.current = e;
+    setErrState(e);
+  };
   const [sel, setSel] = useState<string | null>(null);
   const [editing, setEditing] = useState<MonitorTarget | null>(null);
   const [settings, setSettings] = useState(false);
@@ -80,13 +88,16 @@ export function Monitor({ active }: { active: boolean }) {
     return saved;
   }
 
-  async function saveTarget(t: MonitorTarget) {
+  async function saveTarget(t: MonitorTarget | MonitorTarget[]) {
     if (!config) return;
-    const isNew = !t.id;
-    const targets = isNew ? [...config.targets, t] : config.targets.map((x) => (x.id === t.id ? t : x));
+    const list = Array.isArray(t) ? t : [t];
+    const added = list.filter((x) => !x.id);
+    let targets = config.targets.map((x) => list.find((y) => y.id && y.id === x.id) ?? x);
+    targets = [...targets, ...added];
     const saved = await save({ ...config, targets });
     setEditing(null);
-    if (isNew) setSel(saved.targets[saved.targets.length - 1]?.id ?? null);
+    if (added.length === 1) setSel(saved.targets[saved.targets.length - 1]?.id ?? null);
+    if (added.length > 1) notify("info", `${added.length} itens adicionados ao Monitor.`);
   }
 
   async function remove(id: string) {

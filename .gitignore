@@ -36,3 +36,6 @@ relatorio*.html
 Thumbs.db
 desktop.ini
 .idea/
+
+# Logs do app em desenvolvimento (pnpm tauri dev)
+/logs/

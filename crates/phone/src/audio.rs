@@ -104,7 +104,7 @@ fn open_streams(
     let outdev = pick(&host, output.as_deref(), false).ok_or("nenhum fone/alto-falante encontrado")?;
     let icfg = indev.default_input_config().map_err(|e| format!("microfone: {e}"))?;
     let ocfg = outdev.default_output_config().map_err(|e| format!("fone: {e}"))?;
-    let err = |e: cpal::StreamError| eprintln!("áudio: {e}");
+    let err = |e: cpal::StreamError| log::warn!("áudio: {e}");
 
     // microfone → 16 kHz mono
     let ich = icfg.channels() as usize;

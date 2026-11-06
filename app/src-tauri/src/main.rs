@@ -1,6 +1,7 @@
 // Sem janela de console no Windows em modo release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod applog;
 mod commands;
 mod monitor;
 mod phone;
@@ -28,6 +29,7 @@ fn main() {
             if let Err(e) = tray::setup(app.handle()) {
                 eprintln!("bandeja indisponível: {e}");
             }
+            applog::init(app.handle());
             monitor::boot(app.handle());
             phone::boot(app.handle());
             if !minimized || !tray::available(app.handle()) {
@@ -133,7 +135,18 @@ fn main() {
             phone::phone_devices,
             phone::phone_test_speaker,
             phone::phone_directory,
+            applog::app_log,
+            applog::app_logs,
+            applog::app_logs_dir,
+            applog::app_open_logs,
+            applog::app_clear_logs,
+            applog::app_log_report,
         ])
-        .run(tauri::generate_context!())
-        .expect("não foi possível iniciar o Comunic - Voip Tools");
+        .build(tauri::generate_context!())
+        .expect("não foi possível iniciar o Comunic - Voip Tools")
+        .run(|app, ev| {
+            if let tauri::RunEvent::Exit = ev {
+                applog::clean_exit(app);
+            }
+        });
 }

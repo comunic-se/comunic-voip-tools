@@ -8,6 +8,7 @@ authors.workspace = true
 license-file.workspace = true
 
 [dependencies]
+log = "0.4"
 comunic-core.workspace = true
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "native-tls", "hostname"] }
 native-tls = "0.2"

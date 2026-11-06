@@ -48,7 +48,18 @@ export const newTarget = (kind: CheckKind = "ping"): MonitorTarget => ({
 });
 
 /** Cria/edita um item monitorado. */
-export function TargetEditor(props: { target: MonitorTarget; groups: string[]; onSave: (t: MonitorTarget) => Promise<void>; onClose: () => void }) {
+/** Endereços digitados juntos (vírgula, espaço ou linha) viram um item cada, ao adicionar. */
+function expand(t: MonitorTarget): MonitorTarget[] {
+  const c = t.check;
+  const key = c.kind === "ping" || c.kind === "tcp" || c.kind === "route" ? "host" : c.kind === "sip" ? "server" : c.kind === "http" ? "url" : null;
+  if (!key) return [t];
+  const raw = String((c as unknown as Record<string, unknown>)[key] ?? "");
+  const list = [...new Set(raw.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))];
+  if (list.length <= 1) return [t];
+  return list.map((a) => ({ ...t, name: t.name.trim() ? `${t.name.trim()} · ${a}` : a, check: { ...c, [key]: a } as CheckSpec }));
+}
+
+export function TargetEditor(props: { target: MonitorTarget; groups: string[]; onSave: (t: MonitorTarget[]) => Promise<void>; onClose: () => void }) {
   const [t, setT] = useState<MonitorTarget>(props.target);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -67,7 +78,7 @@ export function TargetEditor(props: { target: MonitorTarget; groups: string[]; o
     setBusy(true);
     setErr(null);
     try {
-      await props.onSave(t);
+      await props.onSave(isNew ? expand(t) : [t]);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -124,7 +135,7 @@ export function TargetEditor(props: { target: MonitorTarget; groups: string[]; o
             {c.kind === "ping" && (
               <label className="field form-grid__wide">
                 <span>Endereço</span>
-                <input className="input mono" value={c.host} onChange={(e) => setCheck({ host: e.target.value })} placeholder="192.168.1.1 ou servidor.com.br" />
+                <input className="input mono" value={c.host} onChange={(e) => setCheck({ host: e.target.value })} placeholder="192.168.1.1 ou servidor.com.br — vários: separe por vírgula" />
               </label>
             )}
             {(c.kind === "sip" || c.kind === "register") && (

@@ -599,7 +599,11 @@ impl Config {
         for s in [&mut new.alerts.email.host, &mut new.alerts.email.from, &mut new.alerts.email.user] {
             *s = s.trim().to_string();
         }
-        new.alerts.email.validate()?;
+        // Itens já salvos e não alterados não travam o salvamento (só o que mudou é validado):
+        // assim um item antigo com problema não impede adicionar ou remover outros.
+        if new.alerts.email != old.alerts.email {
+            new.alerts.email.validate()?;
+        }
         if new.pbx.len() > 100 {
             return Err("Máximo de 100 PABX.".into());
         }
@@ -607,8 +611,22 @@ impl Config {
             p.name = p.name.trim().to_string();
             p.url = p.url.trim().to_string();
             p.client_id = p.client_id.trim().to_string();
+            if p.client_secret == MASK {
+                p.client_secret = old
+                    .pbx
+                    .iter()
+                    .find(|o| o.id == p.id)
+                    .map(|o| o.client_secret.clone())
+                    .unwrap_or_default();
+            }
+            if old.pbx.contains(p) {
+                continue;
+            }
             if p.url.is_empty() {
-                return Err(format!("{}: informe o endereço do PABX.", p.name));
+                return Err(format!(
+                    "{}: informe o endereço do PABX.",
+                    if p.name.is_empty() { "Novo PABX" } else { &p.name }
+                ));
             }
             if p.name.is_empty() {
                 p.name = p.url.clone();
@@ -618,14 +636,6 @@ impl Config {
             }
             if p.id.is_empty() || !p.id.chars().all(|c| c.is_ascii_alphanumeric()) {
                 p.id = format!("p{}", comunic_core::net::sip::rand_token(10));
-            }
-            if p.client_secret == MASK {
-                p.client_secret = old
-                    .pbx
-                    .iter()
-                    .find(|o| o.id == p.id)
-                    .map(|o| o.client_secret.clone())
-                    .unwrap_or_default();
             }
             if p.client_secret.is_empty() {
                 return Err(format!("{}: informe o Client Secret.", p.name));
@@ -644,7 +654,11 @@ impl Config {
             if t.name.is_empty() {
                 t.name = t.check.address();
             }
-            t.check.validate().map_err(|e| format!("{}: {e}", t.name))?;
+            if !old.targets.contains(t) {
+                t.check
+                    .validate()
+                    .map_err(|e| if t.name.is_empty() { e } else { format!("{}: {e}", t.name) })?;
+            }
             if t.id.is_empty() || !t.id.chars().all(|c| c.is_ascii_alphanumeric()) {
                 t.id = new_id();
             }
@@ -773,5 +787,40 @@ mod tests {
         )
         .is_err());
         assert_eq!(t.interval(), 5);
+    }
+}
+
+#[cfg(test)]
+mod accept_tests {
+    use super::*;
+
+    /// Um item antigo inválido (ex.: PABX que perdeu o secret) não impede adicionar nem remover outros.
+    #[test]
+    fn unchanged_bad_items_do_not_block() {
+        let mut old = Config::default();
+        old.targets.push(Target {
+            id: "tvelho".into(),
+            name: "velho".into(),
+            group: String::new(),
+            enabled: true,
+            interval_s: 30,
+            check: CheckSpec::Ping { host: String::new() },
+            thresholds: Default::default(),
+        });
+        let mut new = old.clone();
+        let mut t = old.targets[0].clone();
+        t.id = String::new();
+        t.name = "novo".into();
+        t.check = CheckSpec::Ping { host: "1.1.1.1".into() };
+        new.targets.push(t);
+        let c = Config::accept(new, &old).expect("deve aceitar");
+        assert_eq!(c.targets.len(), 2);
+        // e o item novo continua sendo validado
+        let mut bad = c.clone();
+        let mut t2 = c.targets[1].clone();
+        t2.id = String::new();
+        t2.check = CheckSpec::Ping { host: String::new() };
+        bad.targets.push(t2);
+        assert!(Config::accept(bad, &c).is_err());
     }
 }

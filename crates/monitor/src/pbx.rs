@@ -383,6 +383,9 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                     Err(e) => {
                         fails += 1;
                         let auth = matches!(e, ApiError::Auth(_));
+                        if auth || fails == 3 {
+                            log::warn!("Yeastar {}: {e}", cfg.name);
+                        }
                         {
                             let mut v = view.lock().unwrap();
                             v.error = Some(e.to_string());

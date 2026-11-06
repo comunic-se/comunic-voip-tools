@@ -183,6 +183,11 @@ impl Shared {
     }
 
     pub fn notice(&self, level: &str, text: &str) {
+        match level {
+            "error" => log::error!("{text}"),
+            "warning" => log::warn!("{text}"),
+            _ => {}
+        }
         (self.emit)(PhoneEvent::Notice { level: level.into(), text: text.into() });
     }
 
@@ -203,6 +208,10 @@ impl Shared {
         {
             let mut a = self.accounts.lock().unwrap();
             let prev = a.get(&cfg.id).map(|v| (v.mwi_new, v.mwi_old)).unwrap_or((0, 0));
+            let changed = a.get(&cfg.id).is_none_or(|v| v.state != state || v.detail != detail);
+            if changed && state == "failed" {
+                log::warn!("conta {}: {detail}", cfg.title());
+            }
             a.insert(
                 cfg.id.clone(),
                 AccountView {
@@ -273,6 +282,14 @@ impl Shared {
     }
 
     pub fn call_ended(&self, v: CallView, mos: Option<f64>) {
+        if v.result == "falhou" {
+            log::warn!(
+                "chamada {} {} falhou: {}",
+                if v.outgoing { "para" } else { "de" },
+                v.number,
+                v.reason.clone().unwrap_or_default()
+            );
+        }
         self.calls.lock().unwrap().remove(&v.id);
         let ended = now_ms();
         let entry = HistoryEntry {

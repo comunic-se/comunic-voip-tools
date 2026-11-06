@@ -746,6 +746,7 @@ dependencies = [
  "comunic-core",
  "comunic-monitor",
  "comunic-phone",
+ "log",
  "serde",
  "serde_json",
  "tauri",
@@ -792,6 +793,7 @@ version = "0.3.0"
 dependencies = [
  "comunic-core",
  "lettre",
+ "log",
  "native-tls",
  "reqwest",
  "rusqlite",
@@ -811,6 +813,7 @@ dependencies = [
  "ctr",
  "getrandom 0.2.17",
  "hmac",
+ "log",
  "native-tls",
  "serde",
  "serde_json",

@@ -9,6 +9,9 @@ import { Yeastar } from "./pages/Yeastar";
 import { Monitor } from "./pages/Monitor";
 import { core } from "./lib/core";
 import { startPhone } from "./lib/phone";
+import { installErrorLogging } from "./lib/log";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { LogsDrawer } from "./components/LogsDrawer";
 import { CallPill, PhoneOverlay } from "./components/PhoneOverlay";
 
 type Theme = "escuro" | "claro";
@@ -36,7 +39,13 @@ export function App() {
   // Páginas já abertas continuam montadas (escondidas): testes longos seguem rodando ao trocar de menu.
   const [visited, setVisited] = useState<Set<Page>>(() => new Set([page]));
   useEffect(() => setVisited((v) => (v.has(page) ? v : new Set(v).add(page))), [page]);
-  const keep = (p: Page, el: ReactNode) => (visited.has(p) || page === p ? <div hidden={page !== p}>{el}</div> : null);
+  const keep = (p: Page, el: ReactNode) =>
+    visited.has(p) || page === p ? (
+      <div hidden={page !== p}>
+        <ErrorBoundary name={p}>{el}</ErrorBoundary>
+      </div>
+    ) : null;
+  const [logsOpen, setLogsOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -50,6 +59,7 @@ export function App() {
     return () => window.removeEventListener("comunic:navegar", go);
   }, []);
   useEffect(() => {
+    installErrorLogging();
     core.engineVersion().then(setVersion).catch(() => setVersion(null));
     // o discador fica ligado o tempo todo: chamadas recebidas aparecem em qualquer tela
     startPhone();
@@ -75,7 +85,9 @@ export function App() {
           </label>
           <div className="topbar__right">
             <CallPill onDialer={onDialer} />
-            <span className="mono muted small">{version ? `v${version}` : "modo navegador"}</span>
+            <button type="button" className="version-btn mono small" onClick={() => setLogsOpen(true)} title="Log de erros e diagnóstico do app" disabled={!version}>
+              {version ? `v${version}` : "modo navegador"}
+            </button>
             <button
               type="button"
               className="icon-btn"
@@ -95,6 +107,7 @@ export function App() {
         {keep("yeastar", <Yeastar active={page === "yeastar"} />)}
       </main>
       <PhoneOverlay onDialer={onDialer} />
+      {logsOpen && <LogsDrawer onClose={() => setLogsOpen(false)} />}
     </div>
   );
 }

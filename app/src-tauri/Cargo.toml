@@ -11,6 +11,7 @@ license-file.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+log = "0.4"
 comunic-core.workspace = true
 comunic-monitor.workspace = true
 comunic-phone.workspace = true

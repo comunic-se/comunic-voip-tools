@@ -44,6 +44,12 @@ pub fn running(app: &AppHandle) -> Option<Arc<Monitor>> {
 }
 
 fn notify(app: &AppHandle, e: &Event) {
+    let lvl = match e.level {
+        Level::Critical => "error",
+        Level::Warning => "warn",
+        _ => "info",
+    };
+    crate::applog::log(lvl, "monitor", &format!("{} [{}]", e.title, e.target), Some(&e.detail));
     let desktop = running(app).map(|m| m.config().alerts.desktop).unwrap_or(true);
     if desktop {
         let _ = app.notification().builder().title(&e.title).body(&e.detail).show();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Pencil, Plus, RefreshCw, Route, Save, Search, Star, Trash2, X } from "lucide-react";
 import {
   monitor,
@@ -17,6 +17,7 @@ import {
 import { Pill, Section, Tabs } from "../components/ui";
 import { TransportPicker } from "./voip/Registro";
 import { ToolDrawer, type Tool } from "../components/ToolDrawer";
+import { notify } from "../lib/phone";
 
 const statusText: Record<Level, string> = { critical: "Crítico", warning: "Atenção", ok: "OK", no_data: "Conectando" };
 
@@ -62,7 +63,14 @@ export function Yeastar({ active }: { active: boolean }) {
   const [config, setConfig] = useState<MonitorConfig | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [editing, setEditing] = useState<PbxConfig | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErrState] = useState<string | null>(null);
+  const lastErr = useRef<string | null>(null);
+  // o erro também vira aviso flutuante (a mensagem do topo pode estar fora da tela)
+  const setErr = (e: string | null) => {
+    if (e && e !== lastErr.current) notify("error", e);
+    lastErr.current = e;
+    setErrState(e);
+  };
   const [tool, setTool] = useState<Tool | null>(null);
 
   const refresh = useCallback(async () => {
@@ -97,6 +105,17 @@ export function Yeastar({ active }: { active: boolean }) {
     const saved = await savePbx(list);
     setEditing(null);
     if (isNew && saved) setSel(saved.pbx[saved.pbx.length - 1]?.id ?? null);
+  }
+
+  async function removePbx(id: string) {
+    try {
+      await savePbx((config?.pbx ?? []).filter((p) => p.id !== id));
+      setSel(null);
+      setEditing(null);
+      notify("info", "PABX removido.");
+    } catch (e) {
+      setErr(errorText(e));
+    }
   }
 
   async function toggleWatch(id: string, ext: string) {
@@ -197,10 +216,7 @@ export function Yeastar({ active }: { active: boolean }) {
           cfg={selCfg}
           onClose={() => setSel(null)}
           onEdit={() => setEditing(selCfg)}
-          onDelete={async () => {
-            await savePbx((config?.pbx ?? []).filter((p) => p.id !== selected.id)).catch((e) => setErr(errorText(e)));
-            setSel(null);
-          }}
+          onDelete={() => removePbx(selected.id)}
           onRefresh={() => yeastar.refresh(selected.id).then(() => window.setTimeout(refresh, 1500))}
           onWatch={(ext) => toggleWatch(selected.id, ext)}
           onMtr={(host) => setTool({ kind: "mtr", target: host })}
@@ -208,7 +224,14 @@ export function Yeastar({ active }: { active: boolean }) {
         />
       )}
 
-      {editing && <PbxEditor pbx={editing} onSave={saveOne} onClose={() => setEditing(null)} />}
+      {editing && (
+        <PbxEditor
+          pbx={editing}
+          onSave={saveOne}
+          onDelete={editing.id ? () => removePbx(editing.id) : undefined}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {tool && <ToolDrawer tool={tool} onClose={() => setTool(null)} />}
     </div>
   );
@@ -466,7 +489,8 @@ const presence: Record<string, string> = {
   off_work: "Fora do expediente",
 };
 
-function PbxEditor(props: { pbx: PbxConfig; onSave: (p: PbxConfig) => Promise<void>; onClose: () => void }) {
+function PbxEditor(props: { pbx: PbxConfig; onSave: (p: PbxConfig) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }) {
+  const [confirmDel, setConfirmDel] = useState(false);
   const [p, setP] = useState<PbxConfig>(props.pbx);
   const [watch, setWatch] = useState(props.pbx.watch.join(", "));
   const [busy, setBusy] = useState<"test" | "save" | null>(null);
@@ -570,6 +594,16 @@ function PbxEditor(props: { pbx: PbxConfig; onSave: (p: PbxConfig) => Promise<vo
             <button type="button" className="btn btn--ghost" onClick={props.onClose}>
               Cancelar
             </button>
+            {props.onDelete &&
+              (confirmDel ? (
+                <button type="button" className="btn btn--danger push-right" onClick={() => void props.onDelete?.()}>
+                  <Trash2 size={14} aria-hidden /> Confirmar: remover este PABX
+                </button>
+              ) : (
+                <button type="button" className="btn btn--ghost push-right" onClick={() => setConfirmDel(true)}>
+                  <Trash2 size={14} aria-hidden /> Remover PABX
+                </button>
+              ))}
           </div>
         </form>
       </aside>
