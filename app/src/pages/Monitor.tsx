@@ -128,7 +128,7 @@ export function Monitor({ active }: { active: boolean }) {
   }
 
   const groups = useMemo(() => [...new Set((config?.targets ?? []).map((t) => t.group).filter(Boolean))].sort(), [config]);
-  const views = status?.targets ?? [];
+  const views = useMemo(() => status?.targets ?? [], [status]);
   const counts = { critical: 0, warning: 0, ok: 0, no_data: 0 } as Record<Level, number>;
   views.filter((v) => v.enabled).forEach((v) => counts[v.status]++);
   const byGroup = useMemo(() => {

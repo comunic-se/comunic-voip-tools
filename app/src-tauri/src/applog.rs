@@ -49,34 +49,66 @@ fn day_name(day: i64) -> String {
     format!("comunic-{y:04}-{m:02}-{d:02}.log")
 }
 
-/// Tira senhas e segredos de qualquer texto antes de gravar.
+/// Tira senhas e segredos de qualquer texto antes de gravar: o valor depois de `senha=`,
+/// `"password":`, `client_secret=`, `access_token=` etc. e as linhas `Authorization:` inteiras.
+/// Frases como "senha recusada pelo PABX" ficam intactas (são o diagnóstico).
 pub fn scrub(s: &str) -> String {
+    const KEYS: [&str; 7] = ["password", "senha", "secret", "access_token", "refresh_token", "token", "pwd"];
     let mut out = String::with_capacity(s.len());
-    for line in s.lines() {
-        let l = line.to_ascii_lowercase();
-        let secret = [
-            "password",
-            "senha",
-            "secret",
-            "authorization:",
-            "proxy-authorization:",
-            "access_token",
-            "client_secret",
-        ]
-        .iter()
-        .find(|k| l.contains(*k));
-        match secret {
-            Some(k) => {
-                let i = l.find(k).unwrap_or(0);
-                out.push_str(&line[..(i + k.len()).min(line.len())]);
-                out.push_str(" [oculto]");
-            }
-            None => out.push_str(line),
+    for (n, line) in s.split('\n').enumerate() {
+        if n > 0 {
+            out.push('\n');
         }
-        out.push('\n');
-    }
-    if !s.ends_with('\n') {
-        out.pop();
+        let low = line.to_ascii_lowercase();
+        let t = low.trim_start();
+        if t.starts_with("authorization:") || t.starts_with("proxy-authorization:") {
+            let i = low.find(':').unwrap_or(0);
+            out.push_str(&line[..=i]);
+            out.push_str(" [oculto]");
+            continue;
+        }
+        let b = line.as_bytes();
+        let mut i = 0;
+        let mut cur = String::new();
+        while i < b.len() {
+            let hit = KEYS
+                .iter()
+                .find(|k| low[i..].starts_with(*k) && (i == 0 || !b[i - 1].is_ascii_alphanumeric()));
+            if let Some(k) = hit {
+                // pula o resto da palavra (ex.: client_secret, passwordHash), aspas e espaços
+                let mut j = i + k.len();
+                while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'_') {
+                    j += 1;
+                }
+                let mut k2 = j;
+                while k2 < b.len() && matches!(b[k2], b'"' | b'\'' | b' ') {
+                    k2 += 1;
+                }
+                if k2 < b.len() && (b[k2] == b'=' || b[k2] == b':') {
+                    let mut v = k2 + 1;
+                    while v < b.len() && matches!(b[v], b' ' | b'"' | b'\'') {
+                        v += 1;
+                    }
+                    let mut e = v;
+                    while e < b.len() && !matches!(b[e], b' ' | b'"' | b'\'' | b',' | b'&' | b';' | b'}') {
+                        e += 1;
+                    }
+                    if e > v {
+                        cur.push_str(&line[i..v]);
+                        cur.push_str("[oculto]");
+                        i = e;
+                        continue;
+                    }
+                }
+                cur.push_str(&line[i..j]);
+                i = j;
+                continue;
+            }
+            let ch = line[i..].chars().next().unwrap_or(' ');
+            cur.push(ch);
+            i += ch.len_utf8();
+        }
+        out.push_str(&cur);
     }
     out
 }
@@ -204,7 +236,10 @@ pub fn init(app: &AppHandle) {
     }
     let crashed = lock_path(&dir).exists();
     let _ = LOGGER.set(Logger { dir: dir.clone(), file: Mutex::new(None) });
-    let _ = ::log::set_boxed_logger(Box::new(Bridge)).map(|_| ::log::set_max_level(::log::LevelFilter::Info));
+    // `set_logger` com estático funciona em qualquer versão do `log` (o `set_boxed_logger` exige a
+    // feature `std`, desligada nas versões novas)
+    static BRIDGE: Bridge = Bridge;
+    let _ = ::log::set_logger(&BRIDGE).map(|_| ::log::set_max_level(::log::LevelFilter::Info));
     let version = app.package_info().version.to_string();
     log(
         "info",
@@ -213,7 +248,9 @@ pub fn init(app: &AppHandle) {
         Some(&format!("{} {} · {}", std::env::consts::OS, std::env::consts::ARCH, os_version())),
     );
     if crashed {
-        log("error", "sessao", "A sessão anterior terminou de forma inesperada (travou, foi encerrada à força ou o PC desligou).", None);
+        // em desenvolvimento o `tauri dev` reinicia o app a cada alteração: não é queda
+        let lvl = if cfg!(debug_assertions) { "info" } else { "error" };
+        log(lvl, "sessao", "A sessão anterior terminou de forma inesperada (travou, foi encerrada à força ou o PC desligou).", None);
     }
     let _ = std::fs::write(lock_path(&dir), now_ms().to_string());
     let prev = std::panic::take_hook();
@@ -247,7 +284,16 @@ fn os_version() -> String {
         if let Ok(o) =
             std::process::Command::new("cmd").args(["/C", "ver"]).creation_flags(0x0800_0000).output()
         {
-            return String::from_utf8_lossy(&o.stdout).trim().to_string();
+            // "Microsoft Windows [versão 10.0.26100.1]" vem na página de código do console:
+            // fica só com o número (sem acentos quebrados)
+            let txt = String::from_utf8_lossy(&o.stdout);
+            let num: String = txt
+                .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+                .filter(|p| p.matches('.').count() >= 2)
+                .collect();
+            if !num.is_empty() {
+                return format!("Windows {num}");
+            }
         }
     }
     #[cfg(not(windows))]
@@ -422,8 +468,15 @@ mod tests {
     #[test]
     fn scrubs_secrets() {
         let s = scrub("ok\nPassword: 123\nAuthorization: Digest username=\"1001\", response=\"abc\"\nfim");
-        assert!(!s.contains("123") && !s.contains("abc"));
+        assert!(!s.contains("123") && !s.contains("abc"), "{s}");
         assert!(s.starts_with("ok\n") && s.ends_with("fim"));
+        // o diagnóstico continua legível
+        assert_eq!(scrub("senha recusada pelo PABX (403)"), "senha recusada pelo PABX (403)");
+        let j = scrub(r#"{"client_secret":"xyz789","url":"https://pbx"} senha=abc&x=1 token: tk1"#);
+        assert!(
+            !j.contains("xyz789") && !j.contains("abc") && !j.contains("tk1") && j.contains("https://pbx"),
+            "{j}"
+        );
         assert_eq!(day_name(0), "comunic-1970-01-01.log");
     }
 }

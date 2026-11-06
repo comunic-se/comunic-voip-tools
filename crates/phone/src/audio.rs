@@ -114,7 +114,7 @@ fn open_streams(
         let mono: Vec<f32> = data.chunks(ich).map(|c| c.iter().sum::<f32>() / ich as f32 * 32767.0).collect();
         let mut o = Vec::with_capacity(mono.len() / 2);
         rs_in.process(&mono, &mut o);
-        let mut s = sh.lock().unwrap();
+        let mut s = sh.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.cap.extend(o.iter().map(|x| x.clamp(-32768.0, 32767.0) as i16));
         // segura no máximo 200 ms (o motor consome 20 ms por vez)
         let max = RATE as usize / 5;
@@ -154,7 +154,7 @@ fn open_streams(
     let mut fill = move |frames: usize| -> Vec<f32> {
         while pending.len() < frames {
             let chunk: Vec<f32> = {
-                let mut s = sh.lock().unwrap();
+                let mut s = sh.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let n = s.play.len().min(FRAME);
                 if n == 0 {
                     vec![0.0; FRAME]
@@ -207,7 +207,7 @@ impl AudioIo for DeviceAudio {
         }
         if !on {
             self.stop = None; // a thread fecha os streams ao perceber o canal fechado
-            let mut s = self.shared.lock().unwrap();
+            let mut s = self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             s.cap.clear();
             s.play.clear();
             return Ok(());
@@ -240,7 +240,7 @@ impl AudioIo for DeviceAudio {
     }
 
     fn capture(&mut self, out: &mut [i16]) {
-        let mut s = self.shared.lock().unwrap();
+        let mut s = self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // atraso acumulado (relógio da placa ≠ do motor): descarta o excesso
         if s.cap.len() > out.len() * 4 {
             let extra = s.cap.len() - out.len() * 2;
@@ -258,7 +258,7 @@ impl AudioIo for DeviceAudio {
     }
 
     fn play(&mut self, frame: &[i16]) {
-        let mut s = self.shared.lock().unwrap();
+        let mut s = self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.play.len() > FRAME * 6 {
             let extra = s.play.len() - FRAME * 2;
             s.play.drain(..extra);
@@ -268,7 +268,7 @@ impl AudioIo for DeviceAudio {
     }
 
     fn level(&self) -> f32 {
-        self.shared.lock().unwrap().level
+        self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner).level
     }
 }
 
@@ -302,7 +302,7 @@ impl AudioIo for TestAudio {
         }
     }
     fn play(&mut self, frame: &[i16]) {
-        let mut r = self.recorded.lock().unwrap();
+        let mut r = self.recorded.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if r.len() < RATE as usize * 600 {
             r.extend_from_slice(frame);
         }

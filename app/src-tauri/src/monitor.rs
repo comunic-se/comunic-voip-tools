@@ -28,7 +28,7 @@ fn monitor_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// O monitor (sobe na primeira vez que for preciso).
 pub fn get(app: &AppHandle) -> Result<Arc<Monitor>, String> {
     let st = app.state::<MonitorState>();
-    let mut g = st.0.lock().unwrap();
+    let mut g = st.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(m) = g.as_ref() {
         return Ok(Arc::clone(m));
     }
@@ -40,7 +40,7 @@ pub fn get(app: &AppHandle) -> Result<Arc<Monitor>, String> {
 }
 
 pub fn running(app: &AppHandle) -> Option<Arc<Monitor>> {
-    app.state::<MonitorState>().0.lock().unwrap().clone()
+    app.state::<MonitorState>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 fn notify(app: &AppHandle, e: &Event) {

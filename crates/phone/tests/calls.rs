@@ -394,3 +394,25 @@ fn tcp_and_tls_with_srtp() {
     a.phone.hangup(&ca).unwrap();
     b.wait_state(&cb, CallState::Ended);
 }
+
+/// Desligar logo depois de discar (antes da conta publicar a chamada), com o destino em
+/// atendimento automático: nada pode ficar "na linha" de nenhum dos lados.
+#[test]
+fn hangup_right_after_dial() {
+    let pbx = start_pbx();
+    let a = tel(&pbx, "7001", 440.0, SrtpMode::Off, PASS);
+    let b = tel(&pbx, "7002", 1000.0, SrtpMode::Off, PASS);
+    a.registered();
+    b.registered();
+    let mut cfg = b.phone.config();
+    cfg.accounts[0].auto_answer = true;
+    cfg.accounts[0].password = PASS.into();
+    b.phone.set_config(cfg).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    for _ in 0..3 {
+        let ca = a.phone.dial(None, "7002").unwrap();
+        a.phone.hangup(&ca).unwrap();
+        wait("B sem chamadas", 10, || b.active().is_empty());
+        assert!(a.active().is_empty());
+    }
+}

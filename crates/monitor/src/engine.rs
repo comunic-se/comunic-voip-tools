@@ -258,7 +258,7 @@ impl Monitor {
 
     /// Registra quem recebe cada evento (notificação do app).
     pub fn on_event(&self, f: EventHook) {
-        *self.hook.write().unwrap() = Some(f);
+        *self.hook.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
     }
 
     /// Webhook na hora; e-mail agrupando o que acontecer em 20 s.
@@ -401,7 +401,7 @@ impl Monitor {
     }
 
     pub fn config(&self) -> Config {
-        self.cfg.read().unwrap().clone()
+        self.cfg.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Salva a configuração e religa os acompanhamentos de PABX.
@@ -415,9 +415,9 @@ impl Monitor {
         let old = self.config();
         let c = Config::accept(new, &old)?;
         c.save(&self.dir)?;
-        *self.cfg.write().unwrap() = c.clone();
+        *self.cfg.write().unwrap_or_else(std::sync::PoisonError::into_inner) = c.clone();
         // alvos alterados recomeçam do zero
-        let mut st = self.states.lock().unwrap();
+        let mut st = self.states.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (all, old_all) = (c.all_targets(), old.all_targets());
         for t in &all {
             if old_all.iter().find(|o| o.id == t.id).is_some_and(|o| o.check != t.check) {
@@ -430,7 +430,7 @@ impl Monitor {
 
     /// Verifica agora (fora do agendamento).
     pub fn check_now(&self, id: &str) {
-        if let Some(s) = self.states.lock().unwrap().get_mut(id) {
+        if let Some(s) = self.states.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(id) {
             s.next_due = Instant::now();
         }
     }
@@ -453,7 +453,7 @@ impl Monitor {
                     break;
                 }
                 let mem = {
-                    let mut states = self.states.lock().unwrap();
+                    let mut states = self.states.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     let s = states.entry(t.id.clone()).or_insert_with(State::new);
                     if s.running || Instant::now() < s.next_due {
                         continue;
@@ -478,7 +478,7 @@ impl Monitor {
         self.store.add_sample(&t.id, ts, &o);
         let mut events = Vec::new();
         {
-            let mut states = self.states.lock().unwrap();
+            let mut states = self.states.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(s) = states.get_mut(&t.id) {
                 s.running = false;
                 s.mem = mem;
@@ -521,10 +521,14 @@ impl Monitor {
         let ev = self.store.add_event(&s.id, ts, level, kind, title, detail);
         let alerts = self.config().alerts;
         if alerts.warnings || level != Level::Warning || kind == "improved" {
-            if let Some(h) = self.hook.read().unwrap().as_ref() {
+            if let Some(h) = self.hook.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
                 h(s, &ev);
             }
-            let _ = self.alerts_tx.lock().unwrap().send((s.clone(), ev));
+            let _ = self
+                .alerts_tx
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .send((s.clone(), ev));
         }
     }
 
@@ -535,7 +539,7 @@ impl Monitor {
     pub fn status(&self) -> StatusReport {
         let cfg = self.config();
         let day = now() - 86_400;
-        let states = self.states.lock().unwrap();
+        let states = self.states.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let targets = cfg
             .all_targets()
             .iter()

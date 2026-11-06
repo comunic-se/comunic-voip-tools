@@ -1,0 +1,24 @@
+# Novidades
+
+## 1.0.0 — 06/11/2026
+
+Primeira versão completa do Comunic - Voip Tools.
+
+### O que tem
+- **Início:** status da rede, saúde em um clique, placas, scanner da rede local, ping e MTR.
+- **Rede:** portas, conexões, DNS (SRV do SIP e comparação de servidores), rotas, MTU e Wi-Fi.
+- **Testes:** ping/MTR livres, estabilidade, velocidade com bufferbloat, SIP ALG e histórico "antes × depois".
+- **VoIP:** teste de registro, qualify, NAT e sessão UDP, e o **discador** completo — vários ramais (UDP/TCP/TLS), SRTP, G.722/G.711, espera, DTMF, transferência cega e assistida, conferência a 3, histórico, contatos e qualidade ao vivo (MOS, jitter, perda, RTT).
+- **Monitor 24/7:** ping, SIP, registro, portas, TLS, páginas web, rota e internet, com notificação, webhook (n8n), e-mail e relatório diário; continua na bandeja com a janela fechada.
+- **Yeastar (P-Series):** troncos, ramais e eventos ao vivo pela API, com monitoramento escolhido item a item (VM, rota, portal/API, serviço SIP).
+- **Log de erros** do app com relatório pronto para o suporte (clique na versão, no topo).
+
+### Correções da revisão final
+- Arquivo de configuração corrompido não é mais sobrescrito em silêncio: vira cópia `.corrompido-<data>` e entra no log.
+- Senhas do Monitor no Windows: o app não troca mais as permissões do arquivo (podia deixá-lo ilegível depois de abrir o app como administrador, e piscava uma janela de console).
+- Um item antigo com problema não impede mais salvar, adicionar ou remover outros (Monitor e Yeastar).
+- Monitor: vários endereços de uma vez no mesmo cadastro.
+- Discador: desligar logo depois de discar funciona; resposta atrasada a uma chamada já cancelada é confirmada e desligada (o outro lado não fica "na linha"); chamada recebida sem CANCEL para de tocar após 3 min; mudar servidor/senha durante uma chamada aplica quando ela acaba; fechar o app por qualquer caminho cancela os registros SIP.
+- Uma falha numa parte do app não derruba as outras (travas internas tolerantes a falha).
+- Testes contínuos: reiniciar um teste com o mesmo nome não perde mais o botão de parar; teste de estabilidade limitado a 24 h.
+- Log: a versão do Windows sai legível; o log não esconde mais frases como "senha recusada" (só o valor de senhas e tokens); reinícios do modo de desenvolvimento não contam como queda.

@@ -222,7 +222,7 @@ pub struct Manager {
 impl Manager {
     /// Liga, desliga e reinicia os acompanhamentos conforme a configuração.
     pub fn sync(&self, list: &[Pbx], m: Weak<Monitor>) {
-        let mut w = self.workers.lock().unwrap();
+        let mut w = self.workers.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // Mudou só a seleção (troncos, ramais, verificações): atualiza sem reconectar.
         let same_link = |a: &Pbx, b: &Pbx| {
             a.url == b.url
@@ -232,14 +232,16 @@ impl Manager {
         };
         w.retain(|id, wk| {
             let new = list.iter().find(|p| &p.id == id && p.enabled);
-            let keep = new.is_some_and(|p| same_link(p, &wk.cfg.read().unwrap()));
+            let keep = new.is_some_and(|p| {
+                same_link(p, &wk.cfg.read().unwrap_or_else(std::sync::PoisonError::into_inner))
+            });
             if keep {
                 let p = new.unwrap().clone();
-                let mut v = wk.view.lock().unwrap();
+                let mut v = wk.view.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 v.name = p.name.clone();
                 v.group = p.group.clone();
                 recount(&mut v, &p);
-                *wk.cfg.write().unwrap() = p;
+                *wk.cfg.write().unwrap_or_else(std::sync::PoisonError::into_inner) = p;
             } else {
                 wk.stop.store(true, Ordering::Relaxed);
             }
@@ -261,23 +263,25 @@ impl Manager {
     }
 
     pub fn views(&self, list: &[Pbx]) -> Vec<PbxView> {
-        let w = self.workers.lock().unwrap();
+        let w = self.workers.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         list.iter()
             .map(|p| {
-                w.get(&p.id).map(|wk| wk.view.lock().unwrap().clone()).unwrap_or_else(|| PbxView::new(p))
+                w.get(&p.id)
+                    .map(|wk| wk.view.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
+                    .unwrap_or_else(|| PbxView::new(p))
             })
             .collect()
     }
 
     /// Consulta agora (fora do minuto).
     pub fn refresh(&self, id: &str) {
-        if let Some(wk) = self.workers.lock().unwrap().get(id) {
+        if let Some(wk) = self.workers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(id) {
             wk.poke.store(true, Ordering::Relaxed);
         }
     }
 
     pub fn stop_all(&self) {
-        for wk in self.workers.lock().unwrap().values() {
+        for wk in self.workers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values() {
             wk.stop.store(true, Ordering::Relaxed);
         }
     }
@@ -303,7 +307,7 @@ fn emit(m: &Weak<Monitor>, p: &Pbx, changes: Vec<Change>) {
 
 fn spawn(wk: &Worker, m: Weak<Monitor>) {
     let shared = Arc::clone(&wk.cfg);
-    let cfg = shared.read().unwrap().clone();
+    let cfg = shared.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     let (stop, poke, view) = (Arc::clone(&wk.stop), Arc::clone(&wk.poke), Arc::clone(&wk.view));
     let client =
         Arc::new(Mutex::new(Client::new(&cfg.url, &cfg.client_id, &cfg.client_secret, cfg.insecure_tls)));
@@ -331,10 +335,10 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                     continue;
                 }
                 next = Instant::now() + POLL;
-                let cfg = shared.read().unwrap().clone();
+                let cfg = shared.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
                 let t0 = Instant::now();
                 let res = {
-                    let mut c = client.lock().unwrap();
+                    let mut c = client.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     let sys = if sys_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
                         Some(c.system())
                     } else {
@@ -348,12 +352,12 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                         // tempo médio por consulta (2 a 3 chamadas à API)
                         let api_ms =
                             t0.elapsed().as_secs_f64() * 1000.0 / if sys.is_some() { 3.0 } else { 2.0 };
-                        view.lock().unwrap().api_ms = Some(api_ms);
+                        view.lock().unwrap_or_else(std::sync::PoisonError::into_inner).api_ms = Some(api_ms);
                         if sys.is_some() {
                             sys_at = Some(Instant::now());
                         }
                         let changes = {
-                            let mut v = view.lock().unwrap();
+                            let mut v = view.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                             let ch = diff(&cfg, &v, &trunks, &exts, first);
                             if let Some(s) = sys {
                                 v.system = Some(s);
@@ -387,7 +391,7 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                             log::warn!("Yeastar {}: {e}", cfg.name);
                         }
                         {
-                            let mut v = view.lock().unwrap();
+                            let mut v = view.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                             v.error = Some(e.to_string());
                             if auth || fails >= 3 {
                                 if v.status != Level::Critical {
@@ -435,16 +439,16 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                 std::thread::sleep(Duration::from_secs(2));
                 continue;
             }
-            let url = client.lock().unwrap().ws_url();
+            let url = client.lock().unwrap_or_else(std::sync::PoisonError::into_inner).ws_url();
             let Ok(url) = url else {
                 std::thread::sleep(Duration::from_secs(30));
                 continue;
             };
-            view.lock().unwrap().live = true;
+            view.lock().unwrap_or_else(std::sync::PoisonError::into_inner).live = true;
             let r = yeastar::listen(&url, cfg.insecure_tls, &stop, |ev| {
-                let cfg = shared.read().unwrap().clone();
+                let cfg = shared.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
                 let changes = {
-                    let mut v = view.lock().unwrap();
+                    let mut v = view.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     let before = v.clone();
                     match ev {
                         LiveEvent::ExtReg { ext, kind, registered, ip } => {
@@ -477,7 +481,7 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                 };
                 emit(&m, &cfg, changes);
             });
-            view.lock().unwrap().live = false;
+            view.lock().unwrap_or_else(std::sync::PoisonError::into_inner).live = false;
             if r.is_err() && !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_secs(20));
             }

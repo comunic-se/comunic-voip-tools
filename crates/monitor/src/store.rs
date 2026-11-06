@@ -97,7 +97,7 @@ impl Store {
     }
 
     pub fn add_sample(&self, target: &str, ts: i64, o: &Outcome) {
-        let c = self.0.lock().unwrap();
+        let c = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let _ = c.execute(
             "INSERT INTO samples(target, ts, ok, level, ms, loss, jitter, mos, detail, extra) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![target, ts, o.ok as i64, num(o.level), o.ms, o.loss, o.jitter, o.mos, o.detail, o.extra.to_string()],
@@ -133,7 +133,7 @@ impl Store {
         title: &str,
         detail: &str,
     ) -> Event {
-        let c = self.0.lock().unwrap();
+        let c = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let _ = c.execute(
             "INSERT INTO events(target, ts, level, kind, title, detail) VALUES (?1,?2,?3,?4,?5,?6)",
             params![target, ts, num(level), kind, title, detail],
@@ -151,7 +151,7 @@ impl Store {
 
     /// Eventos mais recentes (de um alvo ou de todos), ou só os depois de `after_id`.
     pub fn events(&self, target: Option<&str>, after_id: Option<i64>, limit: i64) -> Vec<Event> {
-        let c = self.0.lock().unwrap();
+        let c = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut st = c
             .prepare(
                 "SELECT id, target, ts, level, kind, title, detail FROM events
@@ -174,14 +174,14 @@ impl Store {
     }
 
     pub fn last_event_id(&self) -> i64 {
-        let c = self.0.lock().unwrap();
+        let c = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         c.query_row("SELECT COALESCE(MAX(id), 0) FROM events", [], |r| r.get(0)).unwrap_or(0)
     }
 
     /// Série para o gráfico: ~`points` intervalos entre `from` e `to`.
     pub fn series(&self, target: &str, from: i64, to: i64, points: i64) -> Vec<Point> {
         let span = (to - from).max(1);
-        let c = self.0.lock().unwrap();
+        let c = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = to;
         if from >= now - RAW_HOURS * 3600 {
             let bucket = (span / points.max(1)).max(1);
@@ -229,7 +229,7 @@ impl Store {
 
     /// Disponibilidade e médias no período (usa o resumo por hora).
     pub fn summary(&self, target: &str, from: i64) -> Summary {
-        let c = self.0.lock().unwrap();
+        let c = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         c.query_row(
             "SELECT SUM(n), SUM(fail_n), SUM(ms_sum) / NULLIF(SUM(ms_n), 0), SUM(loss_sum) / NULLIF(SUM(loss_n), 0)
              FROM hourly WHERE target = ?1 AND hour >= ?2",
@@ -250,7 +250,7 @@ impl Store {
 
     /// Últimos valores (para a mini-linha da lista).
     pub fn recent(&self, target: &str, n: i64) -> Vec<Option<f64>> {
-        let c = self.0.lock().unwrap();
+        let c = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut st =
             c.prepare("SELECT ms, ok FROM samples WHERE target = ?1 ORDER BY ts DESC LIMIT ?2").unwrap();
         let mut v: Vec<Option<f64>> = st
@@ -266,7 +266,7 @@ impl Store {
 
     /// Última amostra completa.
     pub fn last_extra(&self, target: &str) -> Option<serde_json::Value> {
-        let c = self.0.lock().unwrap();
+        let c = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         c.query_row(
             "SELECT extra FROM samples WHERE target = ?1 ORDER BY ts DESC LIMIT 1",
             params![target],
@@ -280,7 +280,7 @@ impl Store {
 
     /// Apaga o que passou do prazo e dados de alvos removidos.
     pub fn prune(&self, now: i64, retention_days: u32, keep: &[String]) {
-        let c = self.0.lock().unwrap();
+        let c = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let _ = c.execute("DELETE FROM samples WHERE ts < ?1", params![now - RAW_HOURS * 3600]);
         let cut = now - retention_days as i64 * 86_400;
         let _ = c.execute("DELETE FROM hourly WHERE hour < ?1", params![cut]);

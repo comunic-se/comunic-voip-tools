@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Comunic - Voip Tools",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "identifier": "se.comunic.voiptools",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:"
     }
   },
   "bundle": {

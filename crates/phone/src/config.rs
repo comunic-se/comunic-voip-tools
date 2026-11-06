@@ -159,6 +159,25 @@ impl Default for PhoneConfig {
     }
 }
 
+/// JSON ilegível vira cópia `.corrompido-<data>` (e entrada no log) em vez de ser sobrescrito.
+pub(crate) fn read_json_or_backup<T: serde::de::DeserializeOwned + Default>(p: &Path) -> T {
+    let bytes = match std::fs::read(p) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return T::default(),
+        Err(e) => {
+            log::error!("não foi possível ler {}: {e}", p.display());
+            return T::default();
+        }
+    };
+    serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+        let ts = crate::phone::now_ms() / 1000;
+        let bak = p.with_extension(format!("json.corrompido-{ts}"));
+        let _ = std::fs::copy(p, &bak);
+        log::error!("{} ilegível ({e}); cópia guardada em {}", p.display(), bak.display());
+        T::default()
+    })
+}
+
 fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
@@ -167,14 +186,8 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
 
 impl PhoneConfig {
     pub fn load(dir: &Path) -> PhoneConfig {
-        let mut c: PhoneConfig = std::fs::read(dir.join("config.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        let secrets: HashMap<String, String> = std::fs::read(dir.join("segredos.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let mut c: PhoneConfig = read_json_or_backup(&dir.join("config.json"));
+        let secrets: HashMap<String, String> = read_json_or_backup(&dir.join("segredos.json"));
         for a in &mut c.accounts {
             a.password = secrets.get(&a.id).cloned().unwrap_or_default();
         }

@@ -55,7 +55,7 @@ fn on_event(app: &AppHandle, e: &PhoneEvent) {
 /// O discador (sobe na primeira vez que for preciso).
 pub fn get(app: &AppHandle) -> Result<Arc<Phone>, String> {
     let st = app.state::<PhoneState>();
-    let mut g = st.0.lock().unwrap();
+    let mut g = st.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(p) = g.as_ref() {
         return Ok(Arc::clone(p));
     }
@@ -75,7 +75,9 @@ pub fn boot(app: &AppHandle) {
 
 /// Ao sair do app: desliga chamadas e cancela os registros.
 pub fn shutdown(app: &AppHandle) {
-    if let Some(p) = app.state::<PhoneState>().0.lock().unwrap().take() {
+    if let Some(p) =
+        app.state::<PhoneState>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+    {
         p.shutdown();
         std::thread::sleep(std::time::Duration::from_millis(900));
     }

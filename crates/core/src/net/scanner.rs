@@ -131,7 +131,7 @@ pub fn expand(range: &str) -> Result<Vec<Ipv4Addr>, String> {
 /// Varre a faixa avisando cada dispositivo encontrado.
 pub fn scan(range: &str, cancel: &Cancel, on: impl FnMut(ScanEvent) + Send) {
     let on = Arc::new(Mutex::new(on));
-    let emit = |e: ScanEvent| (on.lock().unwrap())(e);
+    let emit = |e: ScanEvent| (on.lock().unwrap_or_else(std::sync::PoisonError::into_inner))(e);
     let t0 = Instant::now();
     let ips = match expand(range) {
         Ok(ips) => ips,
@@ -160,7 +160,10 @@ pub fn scan(range: &str, cancel: &Cancel, on: impl FnMut(ScanEvent) + Send) {
                     echo(ip, Options { timeout: Duration::from_millis(700), ..Default::default() }).rtt_ms();
                 let sip = rx.recv_timeout(Duration::from_millis(900)).ok().flatten();
                 if rtt.is_some() || sip.is_some() {
-                    alive.lock().unwrap().insert(ip, (rtt, sip.and_then(|r| r.agent)));
+                    alive
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(ip, (rtt, sip.and_then(|r| r.agent)));
                 }
                 let d = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if d % 8 == 0 || d == total {
@@ -177,7 +180,7 @@ pub fn scan(range: &str, cancel: &Cancel, on: impl FnMut(ScanEvent) + Send) {
     let in_range: BTreeSet<Ipv4Addr> = ips.iter().copied().collect();
     let arp = arp::table();
     {
-        let mut a = alive.lock().unwrap();
+        let mut a = alive.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for ip in arp.keys().filter(|ip| in_range.contains(ip)) {
             a.entry(*ip).or_insert((None, None));
         }
@@ -186,12 +189,20 @@ pub fn scan(range: &str, cancel: &Cancel, on: impl FnMut(ScanEvent) + Send) {
     let my_ip = me.as_ref().and_then(first_v4).map(|(i, _)| i);
     let gw = me.as_ref().and_then(|a| a.gateway);
     if let Some(ip) = my_ip.filter(|ip| in_range.contains(ip)) {
-        alive.lock().unwrap().entry(ip).or_insert((Some(0.0), None));
+        alive
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(ip)
+            .or_insert((Some(0.0), None));
     }
 
     // 3. Detalhes de cada dispositivo
-    let found: Vec<(Ipv4Addr, Option<f64>, Option<String>)> =
-        alive.lock().unwrap().iter().map(|(ip, (r, a))| (*ip, *r, a.clone())).collect();
+    let found: Vec<(Ipv4Addr, Option<f64>, Option<String>)> = alive
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .map(|(ip, (r, a))| (*ip, *r, a.clone()))
+        .collect();
     let n = found.len();
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);

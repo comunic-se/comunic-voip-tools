@@ -354,7 +354,7 @@ pub enum PortEvent {
 /// Testa várias portas em paralelo, avisando cada resultado.
 pub fn scan(host: &str, spec: &str, cancel: &Cancel, on: impl FnMut(PortEvent) + Send) {
     let on = Mutex::new(on);
-    let emit = |e| (on.lock().unwrap())(e);
+    let emit = |e| (on.lock().unwrap_or_else(std::sync::PoisonError::into_inner))(e);
     let list = match parse_ports(spec) {
         Ok(l) => l,
         Err(message) => return emit(PortEvent::Failed { message }),

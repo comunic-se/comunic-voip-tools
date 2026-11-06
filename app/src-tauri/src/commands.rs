@@ -26,13 +26,19 @@ pub struct Jobs(Mutex<HashMap<String, Cancel>>);
 impl Jobs {
     fn start(&self, id: &str) -> Cancel {
         let c = Cancel::new();
-        if let Some(old) = self.0.lock().unwrap().insert(id.to_string(), c.clone()) {
+        if let Some(old) =
+            self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id.to_string(), c.clone())
+        {
             old.cancel();
         }
         c
     }
-    fn finish(&self, id: &str) {
-        self.0.lock().unwrap().remove(id);
+    /// Tira da lista só se ainda for o mesmo teste (o técnico pode ter reiniciado com o mesmo id).
+    fn finish(&self, id: &str, c: &Cancel) {
+        let mut g = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if g.get(id).is_some_and(|x| x.same(c)) {
+            g.remove(id);
+        }
     }
 }
 
@@ -103,13 +109,14 @@ pub async fn run_health(
     jobs: State<'_, Jobs>,
 ) -> Result<health::HealthResult, String> {
     let cancel = jobs.start(&job);
+    let mine = cancel.clone();
     let r = blocking(move || {
         health::run(&cancel, |e| {
             let _ = on_event.send(e);
         })
     })
     .await;
-    jobs.finish(&job);
+    jobs.finish(&job, &mine);
     r
 }
 
@@ -126,13 +133,14 @@ pub async fn start_scan(
     jobs: State<'_, Jobs>,
 ) -> Result<(), String> {
     let cancel = jobs.start(&job);
+    let mine = cancel.clone();
     let r = blocking(move || {
         scanner::scan(&range, &cancel, |e| {
             let _ = on_event.send(e);
         })
     })
     .await;
-    jobs.finish(&job);
+    jobs.finish(&job, &mine);
     r
 }
 
@@ -150,6 +158,7 @@ pub async fn start_ping(
 ) -> Result<(), String> {
     let ip = blocking(move || target(&target_host)).await??;
     let cancel = jobs.start(&job);
+    let mine = cancel.clone();
     let o = options.unwrap_or(ping::PingOptions { interval_ms: 500, ..Default::default() });
     let r = blocking(move || {
         ping::run_with(ip, o, &cancel, |u| {
@@ -157,7 +166,7 @@ pub async fn start_ping(
         });
     })
     .await;
-    jobs.finish(&job);
+    jobs.finish(&job, &mine);
     r
 }
 
@@ -171,6 +180,7 @@ pub async fn start_mtr(
 ) -> Result<(), String> {
     let ip = blocking(move || target(&target_host)).await??;
     let cancel = jobs.start(&job);
+    let mine = cancel.clone();
     let every = Duration::from_millis(interval_ms.unwrap_or(1000).clamp(200, 10_000));
     let r = blocking(move || {
         mtr::run(ip, 30, every, &cancel, |s| {
@@ -178,13 +188,13 @@ pub async fn start_mtr(
         })
     })
     .await;
-    jobs.finish(&job);
+    jobs.finish(&job, &mine);
     r
 }
 
 #[tauri::command]
 pub fn cancel_job(job: String, jobs: State<'_, Jobs>) {
-    if let Some(c) = jobs.0.lock().unwrap().remove(&job) {
+    if let Some(c) = jobs.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&job) {
         c.cancel();
     }
 }
@@ -220,13 +230,14 @@ pub async fn test_ports(
     jobs: State<'_, Jobs>,
 ) -> Result<(), String> {
     let cancel = jobs.start(&job);
+    let mine = cancel.clone();
     let r = blocking(move || {
         ports::scan(&host, &spec, &cancel, |e| {
             let _ = on_event.send(e);
         })
     })
     .await;
-    jobs.finish(&job);
+    jobs.finish(&job, &mine);
     r
 }
 
@@ -279,6 +290,7 @@ pub async fn start_speed(
     jobs: State<'_, Jobs>,
 ) -> Result<speed::SpeedResult, String> {
     let cancel = jobs.start(&job);
+    let mine = cancel.clone();
     let d = Duration::from_secs(duration_s.unwrap_or(10).clamp(5, 30));
     let r = blocking(move || {
         speed::run(&cancel, d, |e| {
@@ -286,7 +298,7 @@ pub async fn start_speed(
         })
     })
     .await;
-    jobs.finish(&job);
+    jobs.finish(&job, &mine);
     r
 }
 
@@ -307,13 +319,15 @@ pub async fn start_stability(
         return Err("Informe ao menos um destino.".into());
     }
     let cancel = jobs.start(&job);
+    let mine = cancel.clone();
     let r = blocking(move || {
-        stability::run(targets, Duration::from_secs(duration_s), &cancel, |s| {
+        // até 24 h: o teste guarda as amostras em memória
+        stability::run(targets, Duration::from_secs(duration_s.clamp(10, 86_400)), &cancel, |s| {
             let _ = on_event.send(s.clone());
         })
     })
     .await;
-    jobs.finish(&job);
+    jobs.finish(&job, &mine);
     r
 }
 
@@ -383,6 +397,7 @@ pub async fn start_qualify(
         return Err("Informe ao menos um servidor.".into());
     }
     let cancel = jobs.start(&job);
+    let mine = cancel.clone();
     let every = Duration::from_millis(interval_ms.unwrap_or(2000).clamp(500, 60_000));
     let r = blocking(move || {
         qualify::run(targets, every, &cancel, |s| {
@@ -390,7 +405,7 @@ pub async fn start_qualify(
         })
     })
     .await;
-    jobs.finish(&job);
+    jobs.finish(&job, &mine);
     r
 }
 
@@ -402,12 +417,13 @@ pub async fn start_udp_session(
     jobs: State<'_, Jobs>,
 ) -> Result<stun::UdpSessionResult, String> {
     let cancel = jobs.start(&job);
+    let mine = cancel.clone();
     let r = blocking(move || {
         stun::udp_session_test(max_s, &cancel, |e| {
             let _ = on_event.send(e);
         })
     })
     .await;
-    jobs.finish(&job);
+    jobs.finish(&job, &mine);
     r
 }

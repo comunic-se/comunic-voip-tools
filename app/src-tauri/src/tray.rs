@@ -113,7 +113,7 @@ pub fn refresh(app: &AppHandle) {
         Some((l, t)) => (Some(l), t),
         None => (None, "Monitor sem itens".to_string()),
     };
-    let mut last = st.last.lock().unwrap();
+    let mut last = st.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if last.as_ref() == Some(&(level, text.clone())) {
         return;
     }

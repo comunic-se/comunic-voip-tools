@@ -508,14 +508,8 @@ impl Config {
 
     /// Lê `config.json` e junta as senhas de `secrets.json`.
     pub fn load(dir: &Path) -> Config {
-        let mut c: Config = std::fs::read(dir.join("config.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        let secrets: HashMap<String, String> = std::fs::read(dir.join("secrets.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let mut c: Config = read_json_or_backup(&dir.join("config.json"));
+        let secrets: HashMap<String, String> = read_json_or_backup(&dir.join("secrets.json"));
         for t in &mut c.targets {
             if let CheckSpec::Register { password, .. } = &mut t.check {
                 *password = secrets.get(&t.id).cloned().unwrap_or_default();
@@ -692,6 +686,28 @@ fn write_atomic(p: &Path, data: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, p).map_err(|e| e.to_string())
 }
 
+/// Lê um JSON de configuração. Arquivo ilegível (corrompido, editado à mão) é guardado ao lado
+/// como `.corrompido-<data>` e registrado no log — sem isso o próximo salvamento apagaria tudo.
+pub fn read_json_or_backup<T: serde::de::DeserializeOwned + Default>(p: &Path) -> T {
+    let bytes = match std::fs::read(p) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return T::default(),
+        Err(e) => {
+            log::error!("não foi possível ler {}: {e}", p.display());
+            return T::default();
+        }
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(e) => {
+            let bak = p.with_extension(format!("json.corrompido-{}", crate::engine::now()));
+            let _ = std::fs::copy(p, &bak);
+            log::error!("{} ilegível ({e}); cópia guardada em {}", p.display(), bak.display());
+            T::default()
+        }
+    }
+}
+
 /// Só o dono lê o arquivo de senhas.
 fn restrict(p: &Path) {
     #[cfg(unix)]
@@ -699,14 +715,11 @@ fn restrict(p: &Path) {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600));
     }
-    #[cfg(windows)]
-    {
-        // Remove herança e deixa só SYSTEM, Administradores e o dono atual.
-        let s = p.display().to_string();
-        let _ = std::process::Command::new("icacls")
-            .args([s.as_str(), "/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F", "*S-1-3-4:F"])
-            .output();
-    }
+    // No Windows a pasta de dados (AppData) já é só do usuário. Trocar as permissões do arquivo
+    // (icacls) piscava uma janela de console e, com o app aberto como administrador uma vez,
+    // deixava o arquivo ilegível para o usuário comum — as senhas "sumiam".
+    #[cfg(not(unix))]
+    let _ = p;
 }
 
 #[cfg(test)]

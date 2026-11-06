@@ -268,7 +268,7 @@ impl MediaStream {
         neg: Negotiated,
         direction: Direction,
     ) {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if st.remote != remote && !st.latched {
             st.remote = remote;
         } else if st.remote.ip() != remote.ip() {
@@ -298,16 +298,16 @@ impl MediaStream {
     }
 
     pub fn direction(&self) -> Direction {
-        self.st.lock().unwrap().direction
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).direction
     }
 
     pub fn codec(&self) -> CodecId {
-        self.st.lock().unwrap().neg.codec
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).neg.codec
     }
 
     /// Enfileira teclas DTMF. Sem telephone-event negociado devolve `false` (usar SIP INFO).
     pub fn send_dtmf(&self, keys: &str) -> bool {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if st.neg.dtmf_pt.is_none() {
             return false;
         }
@@ -327,7 +327,7 @@ impl MediaStream {
             let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
             let now = Instant::now();
             let pkt = &buf[..n];
-            let mut st = self.st.lock().unwrap();
+            let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if rtcp_sock || rtp::is_rtcp(pkt) {
                 let plain = match st.srtp_rx.as_mut() {
                     Some(c) => c.unprotect_rtcp(pkt),
@@ -387,7 +387,7 @@ impl MediaStream {
 
     /// Próximo quadro (20 ms a 16 kHz) do áudio recebido.
     fn pull(&self, out: &mut [i16]) {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let st = &mut *st;
         if !st.direction.receives() {
             out.fill(0);
@@ -443,7 +443,7 @@ impl MediaStream {
 
     /// Envia um quadro (20 ms, 16 kHz) do que o outro lado deve ouvir.
     fn push(&self, frame: &[i16]) {
-        let mut guard = self.st.lock().unwrap();
+        let mut guard = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let st = &mut *guard;
         if !st.direction.sends() {
             return;
@@ -506,7 +506,7 @@ impl MediaStream {
 
     /// RTCP a cada 5 s.
     fn maybe_rtcp(&self) {
-        let mut guard = self.st.lock().unwrap();
+        let mut guard = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let st = &mut *guard;
         if st.last_rtcp.elapsed() < Duration::from_secs(5) {
             return;
@@ -529,7 +529,7 @@ impl MediaStream {
 
     /// Estatística do intervalo desde a última chamada (o discador pede a cada segundo).
     pub fn stats(&self) -> MediaStats {
-        let mut guard = self.st.lock().unwrap();
+        let mut guard = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let st = &mut *guard;
         let now = Instant::now();
         let secs = now.duration_since(st.win_at).as_secs_f64().max(0.001);
@@ -597,7 +597,7 @@ impl MediaStream {
 
     /// MOS médio da chamada (para o histórico).
     pub fn mos_avg(&self) -> Option<f64> {
-        let st = self.st.lock().unwrap();
+        let st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         (st.mos_n > 0).then(|| (st.mos_sum / st.mos_n as f64 * 100.0).round() / 100.0)
     }
 }
@@ -722,14 +722,14 @@ impl Engine {
     }
 
     pub fn add(&self, s: Arc<MediaStream>) {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !st.streams.iter().any(|x| x.id == s.id) {
             st.streams.push(s);
         }
     }
 
     pub fn remove(&self, id: u64) {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         st.streams.retain(|s| {
             if s.id == id {
                 s.close();
@@ -740,7 +740,7 @@ impl Engine {
 
     /// Liga (ou desliga, com `None`) um tom identificado por `slot`.
     pub fn tone(&self, slot: &str, tone: Option<Tone>, duration: Option<Duration>) {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let existing = st.tones.iter().position(|(s, _)| s == slot);
         match (tone, existing) {
             (None, Some(i)) => {
@@ -761,7 +761,7 @@ impl Engine {
     }
 
     pub fn set_audio(&self, audio: Box<dyn AudioIo>) {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let _ = st.audio.set_active(false);
         st.audio = audio;
         st.audio_on = false;
@@ -770,11 +770,11 @@ impl Engine {
     }
 
     pub fn set_mic_muted(&self, m: bool) {
-        self.st.lock().unwrap().mic_muted = m;
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).mic_muted = m;
     }
 
     pub fn level(&self) -> f32 {
-        self.st.lock().unwrap().level
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).level
     }
 }
 
@@ -790,7 +790,7 @@ fn tick_loop(st: Arc<Mutex<EngineState>>, stop: Arc<AtomicBool>, events: Sender<
     let mut mic = vec![0i16; FRAME];
     while !stop.load(Ordering::Relaxed) {
         {
-            let mut g = st.lock().unwrap();
+            let mut g = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let e = &mut *g;
             let now = Instant::now();
             e.tones.retain(|(_, t)| t.until.is_none_or(|u| u > now));
@@ -879,7 +879,7 @@ fn tick_loop(st: Arc<Mutex<EngineState>>, stop: Arc<AtomicBool>, events: Sender<
             next = now + period;
         }
     }
-    let _ = st.lock().unwrap().audio.set_active(false);
+    let _ = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).audio.set_active(false);
 }
 
 #[cfg(test)]
@@ -945,8 +945,8 @@ mod tests {
         assert_eq!(st.srtp, secure);
         assert_eq!(st.srtp_fail, 0);
         // b ouviu o tom de a (440 Hz) e a ouviu o de b (1 kHz)
-        let a_heard = rec_a.lock().unwrap().clone();
-        let b_heard = rec_b.lock().unwrap().clone();
+        let a_heard = rec_a.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let b_heard = rec_b.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         let tail = |v: &Vec<i16>| v[v.len().saturating_sub(8000)..].to_vec();
         let (fa, _) = dominant_hz(&tail(&a_heard), RATE).unwrap();
         let (fb, _) = dominant_hz(&b_heard[RATE as usize / 2..RATE as usize], RATE).unwrap();

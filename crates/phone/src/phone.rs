@@ -166,6 +166,8 @@ pub(crate) struct Shared {
     traces: Mutex<HashMap<String, VecDeque<TraceLine>>>,
     config: Mutex<PhoneConfig>,
     workers: Mutex<HashMap<String, Sender<Cmd>>>,
+    /// Chamada pedida e ainda não publicada pela conta (desligar logo depois de discar).
+    dialing: Mutex<HashMap<String, String>>,
     dir: PathBuf,
     next: AtomicU64,
 }
@@ -175,7 +177,7 @@ const TRACE_MAX: usize = 500;
 
 impl Shared {
     pub fn config(&self) -> PhoneConfig {
-        self.config.lock().unwrap().clone()
+        self.config.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     pub fn next_call_id(&self) -> String {
@@ -192,7 +194,13 @@ impl Shared {
     }
 
     fn emit_accounts(&self) {
-        let accounts = self.accounts.lock().unwrap().values().cloned().collect();
+        let accounts = self
+            .accounts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
         (self.emit)(PhoneEvent::Accounts { accounts });
     }
 
@@ -204,9 +212,10 @@ impl Shared {
         public: Option<String>,
         tls_verified: Option<bool>,
     ) {
-        let default = self.config.lock().unwrap().default_account.clone();
+        let default =
+            self.config.lock().unwrap_or_else(std::sync::PoisonError::into_inner).default_account.clone();
         {
-            let mut a = self.accounts.lock().unwrap();
+            let mut a = self.accounts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let prev = a.get(&cfg.id).map(|v| (v.mwi_new, v.mwi_old)).unwrap_or((0, 0));
             let changed = a.get(&cfg.id).is_none_or(|v| v.state != state || v.detail != detail);
             if changed && state == "failed" {
@@ -236,12 +245,14 @@ impl Shared {
     }
 
     pub fn account_removed(&self, id: &str) {
-        self.accounts.lock().unwrap().remove(id);
+        self.accounts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
         self.emit_accounts();
     }
 
     pub fn mwi(&self, account: &str, new: u32, old: u32) {
-        if let Some(a) = self.accounts.lock().unwrap().get_mut(account) {
+        if let Some(a) =
+            self.accounts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(account)
+        {
             a.mwi_new = new;
             a.mwi_old = old;
         }
@@ -251,7 +262,7 @@ impl Shared {
     pub fn trace(&self, account: &str, dir: &'static str, raw: &str) {
         let line =
             TraceLine { t: now_ms(), dir, summary: comunic_core::voip::summarize(raw), raw: raw.to_string() };
-        let mut t = self.traces.lock().unwrap();
+        let mut t = self.traces.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let q = t.entry(account.to_string()).or_default();
         q.push_back(line);
         while q.len() > TRACE_MAX {
@@ -264,24 +275,26 @@ impl Shared {
     }
 
     pub fn media_add(&self, call: &str, s: Arc<MediaStream>) {
-        self.media.lock().unwrap().insert(call.into(), s);
+        self.media.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(call.into(), s);
     }
 
     pub fn media_remove(&self, call: &str) {
-        self.media.lock().unwrap().remove(call);
+        self.media.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(call);
     }
 
     pub fn has_active_calls(&self) -> bool {
-        !self.calls.lock().unwrap().is_empty()
+        !self.calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty()
     }
 
     pub fn call_update(&self, v: CallView) {
-        self.calls.lock().unwrap().insert(v.id.clone(), v.clone());
+        self.dialing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&v.id);
+        self.calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(v.id.clone(), v.clone());
         (self.emit)(PhoneEvent::Call { call: v });
         self.refresh_tones();
     }
 
     pub fn call_ended(&self, v: CallView, mos: Option<f64>) {
+        self.dialing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&v.id);
         if v.result == "falhou" {
             log::warn!(
                 "chamada {} {} falhou: {}",
@@ -290,7 +303,7 @@ impl Shared {
                 v.reason.clone().unwrap_or_default()
             );
         }
-        self.calls.lock().unwrap().remove(&v.id);
+        self.calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&v.id);
         let ended = now_ms();
         let entry = HistoryEntry {
             id: format!("{}-{}", v.started, v.id),
@@ -372,7 +385,7 @@ impl Shared {
 
     fn add_history(&self, e: HistoryEntry) {
         {
-            let mut h = self.history.lock().unwrap();
+            let mut h = self.history.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             h.insert(0, e);
             h.truncate(HISTORY_MAX);
             let _ = write_json(&self.dir.join("historico.json"), &*h);
@@ -382,8 +395,8 @@ impl Shared {
 
     /// Toque e bipe de chamada em espera conforme as chamadas.
     fn refresh_tones(&self) {
-        let ring_on = self.config.lock().unwrap().ring;
-        let calls = self.calls.lock().unwrap();
+        let ring_on = self.config.lock().unwrap_or_else(std::sync::PoisonError::into_inner).ring;
+        let calls = self.calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let incoming = calls.values().any(|c| c.state == CallState::Incoming);
         let other = calls.values().any(|c| c.state != CallState::Incoming);
         drop(calls);
@@ -396,8 +409,11 @@ impl Shared {
     }
 
     fn worker_of(&self, call: &str) -> Option<Sender<Cmd>> {
-        let acc = self.calls.lock().unwrap().get(call)?.account.clone();
-        self.workers.lock().unwrap().get(&acc).cloned()
+        let acc = match self.calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(call) {
+            Some(c) => c.account.clone(),
+            None => self.dialing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(call)?.clone(),
+        };
+        self.workers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&acc).cloned()
     }
 
     fn send(&self, call: &str, cmd: Cmd) -> Result<(), String> {
@@ -417,7 +433,12 @@ impl Shared {
             .filter(|c| c.id != id && c.state == CallState::Connected && !c.held)
             .map(|c| (c.id.clone(), c.conference))
             .collect();
-        let target_conf = self.calls.lock().unwrap().get(id).is_some_and(|c| c.conference);
+        let target_conf = self
+            .calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(id)
+            .is_some_and(|c| c.conference);
         for (o, conf) in others {
             if conf && target_conf {
                 continue;
@@ -437,7 +458,7 @@ fn write_json<T: Serialize + ?Sized>(path: &Path, v: &T) -> Result<(), String> {
 }
 
 fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    crate::config::read_json_or_backup(path)
 }
 
 pub struct Phone {
@@ -472,6 +493,7 @@ impl Phone {
             traces: Mutex::default(),
             config: Mutex::new(cfg.clone()),
             workers: Mutex::default(),
+            dialing: Mutex::default(),
             dir: dir.to_path_buf(),
             next: AtomicU64::new(1),
         });
@@ -507,8 +529,13 @@ impl Phone {
             .spawn(move || {
                 while !st.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_secs(1));
-                    let streams: Vec<(String, Arc<MediaStream>)> =
-                        sh.media.lock().unwrap().iter().map(|(k, v)| (k.clone(), Arc::clone(v))).collect();
+                    let streams: Vec<(String, Arc<MediaStream>)> = sh
+                        .media
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .iter()
+                        .map(|(k, v)| (k.clone(), Arc::clone(v)))
+                        .collect();
                     let level = sh.engine.level();
                     for (call, s) in streams {
                         (sh.emit)(PhoneEvent::Stats { call, stats: s.stats(), level });
@@ -522,7 +549,7 @@ impl Phone {
     }
 
     fn sync_workers(&self, cfg: &PhoneConfig) {
-        let mut w = self.shared.workers.lock().unwrap();
+        let mut w = self.shared.workers.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let wanted: HashMap<&str, &AccountConfig> = cfg
             .accounts
             .iter()
@@ -571,7 +598,7 @@ impl Phone {
             }
         }
         cfg.save(&self.shared.dir)?;
-        *self.shared.config.lock().unwrap() = cfg.clone();
+        *self.shared.config.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = cfg.clone();
         let audio_changed = (cfg.input.clone(), cfg.output.clone(), cfg.mic_gain, cfg.speaker_gain)
             != (old.input.clone(), old.output.clone(), old.mic_gain, old.speaker_gain);
         if audio_changed && !self.fixed_audio {
@@ -588,11 +615,23 @@ impl Phone {
     }
 
     pub fn accounts(&self) -> Vec<AccountView> {
-        self.shared.accounts.lock().unwrap().values().cloned().collect()
+        self.shared
+            .accounts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
     }
 
     pub fn calls(&self) -> Vec<CallView> {
-        self.shared.calls.lock().unwrap().values().cloned().collect()
+        self.shared
+            .calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
     }
 
     pub fn dial(&self, account: Option<&str>, target: &str) -> Result<String, String> {
@@ -617,6 +656,11 @@ impl Phone {
         let id = self.shared.next_call_id();
         // a chamada atual vai para espera
         self.shared.focus(&id);
+        self.shared
+            .dialing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id.clone(), acc.clone());
         tx.send(Cmd::Dial { call: id.clone(), target: target.to_string() })
             .map_err(|_| "conta parada".to_string())?;
         Ok(id)
@@ -660,7 +704,7 @@ impl Phone {
 
     /// Transferência assistida: liga `id` com `with` (a consulta) e sai da chamada.
     pub fn attended(&self, id: &str, with: &str) -> Result<(), String> {
-        let calls = self.shared.calls.lock().unwrap();
+        let calls = self.shared.calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = (
             calls.get(id).ok_or("chamada não encontrada")?,
             calls.get(with).ok_or("chamada não encontrada")?,
@@ -678,8 +722,13 @@ impl Phone {
             return Err("Escolha ao menos duas chamadas atendidas.".into());
         }
         for id in ids {
-            let ok =
-                self.shared.calls.lock().unwrap().get(id).is_some_and(|c| c.state == CallState::Connected);
+            let ok = self
+                .shared
+                .calls
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(id)
+                .is_some_and(|c| c.state == CallState::Connected);
             if !ok {
                 return Err("Todas as chamadas da conferência precisam estar atendidas.".into());
             }
@@ -711,16 +760,30 @@ impl Phone {
     }
 
     pub fn reregister(&self, account: &str) -> Result<(), String> {
-        let tx = self.shared.workers.lock().unwrap().get(account).cloned().ok_or("conta não ativa")?;
+        let tx = self
+            .shared
+            .workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(account)
+            .cloned()
+            .ok_or("conta não ativa")?;
         tx.send(Cmd::Reregister).map_err(|_| "conta parada".to_string())
     }
 
     pub fn history(&self, limit: usize) -> Vec<HistoryEntry> {
-        self.shared.history.lock().unwrap().iter().take(limit).cloned().collect()
+        self.shared
+            .history
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .take(limit)
+            .cloned()
+            .collect()
     }
 
     pub fn clear_history(&self) -> Result<(), String> {
-        let mut h = self.shared.history.lock().unwrap();
+        let mut h = self.shared.history.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         h.clear();
         write_json(&self.shared.dir.join("historico.json"), &*h)
     }
@@ -764,7 +827,7 @@ impl Phone {
     }
 
     pub fn clear_trace(&self, account: &str) {
-        self.shared.traces.lock().unwrap().remove(account);
+        self.shared.traces.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(account);
     }
 
     /// Toca o toque por 2 s (testar o fone).
@@ -774,7 +837,14 @@ impl Phone {
 
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Relaxed);
-        let w: Vec<Sender<Cmd>> = self.shared.workers.lock().unwrap().drain().map(|(_, t)| t).collect();
+        let w: Vec<Sender<Cmd>> = self
+            .shared
+            .workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain()
+            .map(|(_, t)| t)
+            .collect();
         for t in w {
             let _ = t.send(Cmd::Shutdown);
         }

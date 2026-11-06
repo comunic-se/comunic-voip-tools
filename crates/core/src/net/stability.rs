@@ -137,7 +137,7 @@ pub fn run(
                 let mut n = 0u32;
                 while !finished(&cancel) {
                     let rtt = echo(ip, o).rtt_ms();
-                    smp.lock().unwrap().push(rtt);
+                    smp.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(rtt);
                     n += 1;
                     // passo fixo de 1 s a partir do início, sem acumular atraso
                     let next = start + Duration::from_secs(n as u64);
@@ -269,7 +269,7 @@ fn report(
     let mut reps = Vec::new();
     let mut events = Vec::new();
     for ((spec, ip), smp) in targets.iter().zip(ips).zip(samples) {
-        let s = smp.lock().unwrap().clone();
+        let s = smp.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         let (r, e) = summarize(spec, *ip, &s, bucket_s);
         reps.push(r);
         events.extend(e);

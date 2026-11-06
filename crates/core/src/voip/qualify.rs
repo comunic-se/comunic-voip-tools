@@ -130,7 +130,9 @@ pub fn run(
             let state = Arc::clone(&state);
             let cancel = cancel.clone();
             s.spawn(move || {
-                let set = |f: &dyn Fn(&mut QualifyStat)| f(&mut state.lock().unwrap()[i]);
+                let set = |f: &dyn Fn(&mut QualifyStat)| {
+                    f(&mut state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[i])
+                };
                 let mut stats = RttStats::new();
                 let mut conn: Option<Conn> = None;
                 let mut target = None;
@@ -206,10 +208,10 @@ pub fn run(
         }
         while !cancel.is_cancelled() {
             sleep_cancellable(Duration::from_millis(500), cancel);
-            on(&state.lock().unwrap());
+            on(&state.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         }
     });
-    on(&state.lock().unwrap());
+    on(&state.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
 }
 
 #[cfg(test)]

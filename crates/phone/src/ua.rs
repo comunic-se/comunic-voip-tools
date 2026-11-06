@@ -147,6 +147,11 @@ pub(crate) struct Worker {
     last_keepalive: Instant,
     /// Respostas finais de chamadas encerradas (para INVITE retransmitido).
     ended: Vec<(String, String, Instant)>,
+    /// INVITEs de chamadas já encerradas por nós (canceladas): a resposta que chegar depois
+    /// ainda precisa de ACK — e um 200 atrasado, de ACK + BYE, senão o outro lado fica na linha.
+    zombies: Vec<(String, Request, Instant)>,
+    /// Mudou servidor/ramal/senha durante uma chamada: reconecta quando ela acabar.
+    pending_reconnect: Option<Box<AccountConfig>>,
     domain: String,
     server_host: String,
 }
@@ -184,6 +189,8 @@ impl Worker {
             nc: 0,
             last_keepalive: Instant::now(),
             ended: Vec::new(),
+            zombies: Vec::new(),
+            pending_reconnect: None,
         };
         w.publish_account("connecting", "Conectando ao PABX…");
         w.main_loop();
@@ -326,8 +333,7 @@ impl Worker {
     fn contact(&self) -> String {
         let a = self.contact_addr();
         let tr = self.cfg.transport;
-        let scheme = if tr == Transport::Tls { "sips" } else { "sip" };
-        let _ = scheme; // muitos PABX recusam sips:; usa sip;transport=tls
+        // muitos PABX recusam sips:; com TLS usa sip:…;transport=tls
         format!("<sip:{}@{}:{};transport={}>", self.cfg.user.trim(), a.ip(), a.port(), tr.param())
     }
 
@@ -642,6 +648,31 @@ impl Worker {
             }
         }
         self.ended.retain(|(_, _, t)| t.elapsed() < Duration::from_secs(40));
+        self.zombies.retain(|(_, _, t)| t.elapsed() < Duration::from_secs(64));
+        // chamada recebida tocando há 3 min sem CANCEL (perdido na rede): encerra
+        let stale: Vec<String> = self
+            .calls
+            .iter()
+            .filter(|c| c.state == CallState::Incoming && crate::phone::now_ms() - c.started > 180_000)
+            .map(|c| c.id.clone())
+            .collect();
+        for id in stale {
+            if let Some(i) = self.idx(&id) {
+                if let Some(inv) = self.calls[i].invite_in.clone() {
+                    let tag = sm::tag_of(&self.calls[i].local_hdr);
+                    let resp = sm::response(&inv, 480, tag.as_deref(), &[], None);
+                    self.send(&resp);
+                    self.ended.push((self.calls[i].call_id.clone(), resp, Instant::now()));
+                }
+            }
+            self.end(&id, "ninguém atendeu em 3 minutos", "perdida");
+        }
+        // alteração da conta guardada durante a chamada
+        if self.calls.is_empty() {
+            if let Some(cfg) = self.pending_reconnect.take() {
+                self.reconnect_with(cfg);
+            }
+        }
     }
 
     fn tx_timeout(&mut self, t: ClientTx) {
@@ -721,7 +752,9 @@ impl Worker {
             return;
         }
         let Some(id) = self.call_by_cid(&cid).map(|c| c.id.clone()) else {
-            // 200 retransmitido de chamada já encerrada: confirma e desliga
+            if method == "INVITE" && code >= 200 {
+                self.zombie_response(&cid, m);
+            }
             return;
         };
         match method.as_str() {
@@ -1797,12 +1830,10 @@ impl Worker {
                     .txs
                     .iter()
                     .any(|t| t.call_id == self.calls[i].call_id && t.method == "INVITE" && t.provisional);
-                if provisional || self.calls[i].state != CallState::Dialing {
-                    self.cancel(id);
-                } else {
-                    // sem 1xx ainda: CANCEL assim mesmo (e repete quando o 1xx chegar)
-                    self.cancel(id);
-                }
+                // sem 1xx ainda o CANCEL pode chegar antes do INVITE; o PABX responde 481 e o
+                // INVITE segue — o 200 que vier depois é desligado pelo zombie_response
+                let _ = provisional;
+                self.cancel(id);
                 let t = format!("call:{id}");
                 self.shared.engine.tone(&t, None, None);
                 self.end(id, "cancelada por você", "cancelada");
@@ -1838,9 +1869,46 @@ impl Worker {
         self.end_keep_tone(id, reason, result);
     }
 
+    /// Resposta final a um INVITE de chamada que já encerramos (cancelada antes de atender).
+    fn zombie_response(&mut self, cid: &str, m: &SipMessage) {
+        let Some(inv) = self.zombies.iter().find(|z| z.0 == cid).map(|z| z.1.clone()) else { return };
+        let code = m.status_code().unwrap_or(0);
+        if code >= 300 {
+            self.ack_error(&inv, m);
+            return;
+        }
+        // atendeu no mesmo instante do cancelamento: confirma e desliga na hora
+        let (n, _) = sm::cseq(m);
+        let target = m.get("contact").map(sm::uri_of).unwrap_or_else(|| inv.uri.clone());
+        let mut rr = sm::all(m, "record-route");
+        rr.reverse();
+        let from = inv.get("From").unwrap_or("").to_string();
+        let to = m.get("to").unwrap_or("").to_string();
+        for (method, seq) in [("ACK", n), ("BYE", n + 1)] {
+            let mut r = Request::new(method, &target).h("Via", self.via()).h("Max-Forwards", "70");
+            for x in &rr {
+                r = r.h("Route", x.clone());
+            }
+            let r = r
+                .h("From", from.clone())
+                .h("To", to.clone())
+                .h("Call-ID", cid.to_string())
+                .h("CSeq", format!("{seq} {method}"))
+                .h("User-Agent", USER_AGENT);
+            let raw = r.render();
+            self.send(&raw);
+        }
+        self.zombies.retain(|z| z.0 != cid);
+    }
+
     fn end_keep_tone(&mut self, id: &str, reason: &str, result: &'static str) {
         let Some(i) = self.idx(id) else { return };
         let mut c = self.calls.remove(i);
+        if c.outgoing && c.connected.is_none() {
+            if let Some(inv) = c.invite.clone() {
+                self.zombies.push((c.call_id.clone(), inv, Instant::now()));
+            }
+        }
         if let Some(r) = c.last_resp.clone() {
             if !c.outgoing {
                 self.ended.push((c.call_id.clone(), r, Instant::now()));
@@ -2041,18 +2109,10 @@ impl Worker {
                     || cfg.domain != self.cfg.domain
                     || cfg.register != self.cfg.register;
                 if reconnect && self.calls.is_empty() {
-                    if self.reg.registered {
-                        self.register(0);
-                    }
-                    self.cfg = *cfg;
-                    self.conn = None;
-                    self.reg = Reg {
-                        call_id: format!("{}@comunic", rand_token(20)),
-                        from_tag: tag(),
-                        ..Default::default()
-                    };
-                    self.connect_at = Instant::now();
-                    self.connect_fails = 0;
+                    self.reconnect_with(cfg);
+                } else if reconnect {
+                    // não derruba a chamada em andamento: aplica quando ela acabar
+                    self.pending_reconnect = Some(cfg);
                 } else {
                     self.cfg = *cfg;
                 }
@@ -2060,6 +2120,20 @@ impl Worker {
             }
             Cmd::Shutdown => {}
         }
+    }
+
+    fn reconnect_with(&mut self, cfg: Box<AccountConfig>) {
+        if self.reg.registered {
+            self.register(0);
+        }
+        self.cfg = *cfg;
+        self.conn = None;
+        self.public = None;
+        self.reg =
+            Reg { call_id: format!("{}@comunic", rand_token(20)), from_tag: tag(), ..Default::default() };
+        self.connect_at = Instant::now();
+        self.connect_fails = 0;
+        self.publish_account_current();
     }
 
     fn publish_account_current(&self) {

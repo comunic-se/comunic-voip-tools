@@ -81,7 +81,7 @@ impl LoadProbe {
                 let t0 = Instant::now();
                 let o = Options { timeout: Duration::from_millis(1500), ..Default::default() };
                 if let Some(r) = echo(PROBE, o).rtt_ms() {
-                    s.lock().unwrap().push(r);
+                    s.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(r);
                 }
                 std::thread::sleep(Duration::from_millis(250).saturating_sub(t0.elapsed()));
             }
@@ -90,7 +90,7 @@ impl LoadProbe {
     }
     /// Mediana das últimas leituras (para mostrar ao vivo).
     fn recent(&self) -> Option<f64> {
-        let s = self.samples.lock().unwrap();
+        let s = self.samples.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         median(&s[s.len().saturating_sub(6)..])
     }
     fn finish(mut self) -> Option<f64> {
@@ -98,7 +98,7 @@ impl LoadProbe {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
-        let s = self.samples.lock().unwrap();
+        let s = self.samples.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // descarta o primeiro segundo (o link ainda está enchendo)
         median(&s[s.len().min(4)..]).or_else(|| median(&s))
     }
@@ -311,7 +311,9 @@ fn measure(
                         // upload interrompido no fim da janela não é erro
                         if Instant::now() < stop {
                             counter.fetch_sub(mine.load(Ordering::Relaxed), Ordering::Relaxed);
-                            errs.lock().unwrap().push(e.to_string());
+                            errs.lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .push(e.to_string());
                             std::thread::sleep(Duration::from_millis(300));
                         }
                     }
@@ -344,7 +346,7 @@ fn measure(
             });
         }
     });
-    errors.extend(errs.lock().unwrap().drain(..));
+    errors.extend(errs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain(..));
     best.filter(|m| *m > 0.0)
 }
 

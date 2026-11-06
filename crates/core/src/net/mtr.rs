@@ -93,7 +93,7 @@ pub fn run(
 }
 
 fn resolve_name(ip: Ipv4Addr, names: &Arc<Mutex<HashMap<Ipv4Addr, Option<String>>>>) {
-    let mut m = names.lock().unwrap();
+    let mut m = names.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if m.contains_key(&ip) {
         return;
     }
@@ -102,7 +102,7 @@ fn resolve_name(ip: Ipv4Addr, names: &Arc<Mutex<HashMap<Ipv4Addr, Option<String>
     std::thread::spawn(move || {
         if let Ok(n) = dns_lookup::lookup_addr(&IpAddr::V4(ip)) {
             if n != ip.to_string() {
-                names.lock().unwrap().insert(ip, Some(n));
+                names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(ip, Some(n));
             }
         }
     });
@@ -114,7 +114,7 @@ fn snapshot(
     hops: &[HopState],
     names: &Arc<Mutex<HashMap<Ipv4Addr, Option<String>>>>,
 ) -> MtrSnapshot {
-    let names = names.lock().unwrap();
+    let names = names.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let hops: Vec<Hop> = hops
         .iter()
         .enumerate()

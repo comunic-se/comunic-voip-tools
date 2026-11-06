@@ -145,8 +145,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("não foi possível iniciar o Comunic - Voip Tools")
         .run(|app, ev| {
-            if let tauri::RunEvent::Exit = ev {
-                applog::clean_exit(app);
+            match ev {
+                // fechar o app por qualquer caminho desliga as chamadas e cancela os registros SIP
+                tauri::RunEvent::ExitRequested { .. } => phone::shutdown(app),
+                tauri::RunEvent::Exit => applog::clean_exit(app),
+                _ => {}
             }
         });
 }
