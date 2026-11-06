@@ -104,6 +104,10 @@ export function LogsDrawer({ onClose }: { onClose: () => void }) {
             ))}
           </ul>
         )}
+        <footer className="credits muted small">
+          <span className="strong">Comunic - Voip Tools</span> · Desenvolvimento: Pedro Lucena · Coparticipantes: Poliana Santos, Rafael Diniz e
+          Guilherme Zullo · © Comunic.se
+        </footer>
       </aside>
     </div>
   );

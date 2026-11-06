@@ -21,6 +21,8 @@ venv/
 .env.*
 !.env.example
 *.pem
+# certificado autoassinado só dos testes do discador (TLS falso em 127.0.0.1)
+!crates/phone/tests/common/teste-*.pem
 *.key
 licencas/
 

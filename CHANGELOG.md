@@ -21,4 +21,7 @@ Primeira versão completa do Comunic - Voip Tools.
 - Discador: desligar logo depois de discar funciona; resposta atrasada a uma chamada já cancelada é confirmada e desligada (o outro lado não fica "na linha"); chamada recebida sem CANCEL para de tocar após 3 min; mudar servidor/senha durante uma chamada aplica quando ela acaba; fechar o app por qualquer caminho cancela os registros SIP.
 - Uma falha numa parte do app não derruba as outras (travas internas tolerantes a falha).
 - Testes contínuos: reiniciar um teste com o mesmo nome não perde mais o botão de parar; teste de estabilidade limitado a 24 h.
+- Webhook com erro mostra a causa real (conexão recusada, DNS, certificado) em vez de só "error sending request".
+- CI (Windows e Linux) volta a passar: dependência de áudio do Linux, certificado de teste do discador versionado e teste de porta fechada ajustado ao Windows.
+- Créditos da equipe no README e no app (painel de diagnóstico, ao clicar na versão).
 - Log: a versão do Windows sai legível; o log não esconde mais frases como "senha recusada" (só o valor de senhas e tokens); reinícios do modo de desenvolvimento não contam como queda.

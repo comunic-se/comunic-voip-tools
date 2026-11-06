@@ -55,7 +55,7 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 - **Teste de registro:** REGISTER como um telefone, por UDP, TCP ou TLS (SRV automático), com autenticação digest MD5/SHA-256. Explica a resposta em português (senha errada, 403, 404, PABX sem resposta, certificado TLS não confiável, NAT) e mostra a troca de mensagens SIP. Cancela o registro no fim para não "roubar" chamadas do ramal.
 - **Qualify:** SIP OPTIONS contínuo para vários PABX e troncos, com tempo de resposta, perda, jitter e modelo do servidor.
 - **NAT e sessão UDP:** tipo de NAT e por quanto tempo o roteador mantém a porta UDP aberta sem tráfego, com o keep-alive recomendado.
-- **Discador (softphone):** em construção por etapas — chamadas com áudio, recursos de PABX, TLS+SRTP e codecs, teste de mídia.
+- **Discador (softphone):** completo — veja abaixo.
 
 **Já funcionando — Testes:**
 
@@ -94,7 +94,7 @@ GitHub. A assinatura de código está prevista para uma versão futura; até lá
 
 **A caminho:** Opus, teste de RTP com eco no Servidor Comunic, captura SIP/RTP e relatórios — ver o [roadmap](docs/ROADMAP.md).
 
-Substitui: Advanced IP Scanner, WinMTR, SIP ALG Detector, ping, ipconfig, netstat, nc/nmap, Wireshark/tcpdump e speedtest.
+Substitui: Advanced IP Scanner, WinMTR, SIP ALG Detector, ping, ipconfig, netstat, nc/nmap, speedtest e um softphone de testes.
 
 ## Estrutura do repositório
 
@@ -104,9 +104,10 @@ crates/
   monitor/      monitor 24/7: agendamento, histórico (SQLite) e alertas
   phone/        discador: agente SIP, RTP/SRTP, codecs, áudio, histórico e contatos
   cli/          linha de comando
-  probe/        servidor de testes da Comunic (VPS Magalu Cloud)
+  service/      serviço em segundo plano (planejado)
+  probe/        servidor de testes da Comunic (planejado)
 app/            interface desktop (Tauri 2 + React + TypeScript)
-integrations/   integrações em Python (n8n, chamados, e-mail)
+integrations/   integrações em Python (planejado; hoje o n8n recebe o webhook do Monitor)
 docs/           roadmap, decisões e documentação técnica
 scripts/        configuração do ambiente e utilitários
 ```
@@ -138,11 +139,13 @@ No Linux, as dependências do Tauri e do áudio: `libwebkit2gtk-4.1-dev libayata
 Na primeira chamada o Firewall do Windows pergunta se o app pode usar a rede: permita em redes privadas (é o áudio RTP).
 
 Laboratório do discador sem PABX: `cargo run -p comunic-phone --example lab` sobe um PABX de mentira em `127.0.0.1:5090` e dois ramais-robô (1002 e 1003) que atendem sozinhos; cadastre no app o ramal 1001, senha `SenhaForte1`.
-Para captura de pacotes no Windows: [Npcap](https://npcap.com) gratuito (o pktmon nativo é usado quando o Npcap não está instalado).
 
 ## Equipe
 
-Pedro Lucena, Guilherme, Rafael e Poliana — Comunic.se.
+- **Desenvolvimento:** Pedro Lucena
+- **Coparticipantes:** Poliana Santos, Rafael Diniz e Guilherme Zullo
+
+Comunic.se
 
 ## Suporte
 

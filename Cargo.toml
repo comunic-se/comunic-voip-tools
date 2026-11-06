@@ -6,7 +6,7 @@ members = ["crates/core", "crates/monitor", "crates/phone", "crates/cli", "app/s
 version = "1.0.0"
 edition = "2021"
 rust-version = "1.85"
-authors = ["Comunic.se <suporte@comunic.se>"]
+authors = ["Pedro Lucena", "Poliana Santos", "Rafael Diniz", "Guilherme Zullo", "Comunic.se <suporte@comunic.se>"]
 license-file = "LICENSE"
 repository = "https://github.com/comunic-se/comunic-voip-tools"
 

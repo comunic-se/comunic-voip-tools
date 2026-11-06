@@ -60,6 +60,21 @@ pub fn payload(host: &str, t: &Subject, e: &Event) -> serde_json::Value {
 }
 
 /// Envia com até 3 tentativas. Devolve o código HTTP.
+/// Erro com as causas (o reqwest só diz "error sending request" no primeiro nível).
+pub fn error_chain(e: &dyn std::error::Error) -> String {
+    let mut s = e.to_string();
+    let mut src = e.source();
+    while let Some(c) = src {
+        let t = c.to_string();
+        if !s.contains(&t) {
+            s.push_str(": ");
+            s.push_str(&t);
+        }
+        src = c.source();
+    }
+    s
+}
+
 pub fn post(url: &str, body: &serde_json::Value) -> Result<u16, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(10))
@@ -75,7 +90,8 @@ pub fn post(url: &str, body: &serde_json::Value) -> Result<u16, String> {
             Ok(r) if r.status().is_success() => return Ok(r.status().as_u16()),
             Ok(r) => last = format!("o webhook respondeu HTTP {}", r.status().as_u16()),
             Err(e) => {
-                last = if e.is_timeout() { "o webhook não respondeu em 10 s".into() } else { e.to_string() }
+                last =
+                    if e.is_timeout() { "o webhook não respondeu em 10 s".into() } else { error_chain(&e) }
             }
         }
     }
