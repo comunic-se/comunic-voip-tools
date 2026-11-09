@@ -708,3 +708,7 @@ code { font-family: var(--font-mono); font-size: .9em; padding: 1px 5px; border-
 .crash { gap: var(--space-13); }
 .crash__msg { margin: 0; padding: var(--space-13); border-radius: var(--radius-8); background: var(--crit-bg); color: var(--crit); white-space: pre-wrap; }
 .credits { margin-top: auto; padding-top: var(--space-21); border-top: 1px solid var(--line); }
+.port-finder { display: flex; flex-direction: column; gap: var(--space-5); margin-top: var(--space-5); align-items: flex-start; }
+.port-finder__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.port-finder__list li { display: flex; align-items: center; gap: var(--space-8); padding: 4px var(--space-8); border-radius: var(--radius-8); background: var(--surface-1); }
+.port-finder__list li .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

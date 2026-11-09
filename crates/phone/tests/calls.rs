@@ -37,6 +37,7 @@ fn account(
         label: format!("Ramal {user}"),
         enabled: true,
         server: server.to_string(),
+        port: None,
         domain: "fakepbx".into(),
         user: user.into(),
         auth_user: String::new(),
@@ -415,4 +416,29 @@ fn hangup_right_after_dial() {
         wait("B sem chamadas", 10, || b.active().is_empty());
         assert!(a.active().is_empty());
     }
+}
+
+/// A porta do PABX mudou (a conta aponta para uma porta onde nada responde): o discador percebe
+/// pelo "porta inalcançável", procura e sugere a porta nova.
+#[test]
+fn suggests_moved_pbx_port() {
+    let Ok(probe) = std::net::UdpSocket::bind("127.0.0.1:15060") else { return };
+    drop(probe);
+    let pbx = common::pbx::start_pbx_at("127.0.0.1:15060");
+    let wrong: std::net::SocketAddr = "127.0.0.1:5062".parse().unwrap();
+    let a = tel_on(wrong, Transport::Udp, "8001", 440.0, SrtpMode::Off, PASS);
+    wait("sugestão de porta", 40, || {
+        a.phone.accounts().iter().any(|x| x.suggestion.as_ref().is_some_and(|s| s.port == 15060))
+    });
+    let acc = &a.phone.accounts()[0];
+    assert_eq!(acc.state, "failed", "{acc:?}");
+    assert!(acc.address.as_deref().unwrap_or("").contains(":5062"), "{acc:?}");
+    // aplicando a porta sugerida, registra
+    let mut cfg = a.phone.config();
+    cfg.accounts[0].port = Some(15060);
+    cfg.accounts[0].password = PASS.into();
+    a.phone.set_config(cfg).unwrap();
+    wait("registro na porta nova", 20, || a.phone.accounts().iter().any(|x| x.state == "registered"));
+    assert!(a.phone.accounts()[0].suggestion.is_none());
+    let _ = pbx;
 }

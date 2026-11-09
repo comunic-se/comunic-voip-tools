@@ -3,6 +3,7 @@ import { Eye, EyeOff, Loader2, Play } from "lucide-react";
 import { voip, br, errorText, loadPref, savePref, type Metric, type RegisterResult, type SipAccount, type SipTransport } from "../../lib/core";
 import { FindingList, Section, Tile } from "../../components/ui";
 import { SaveHistory } from "../../components/SaveHistory";
+import { ServerPort } from "../../components/ServerPort";
 
 const KEY = "voip.registro";
 const empty: SipAccount = { server: "", domain: "", user: "", auth_user: "", password: "", transport: "udp", display_name: "" };
@@ -66,10 +67,12 @@ export function Registro() {
             void run();
           }}
         >
-          <label className="field form-grid__wide">
-            <span>PABX ou servidor SIP</span>
-            <input className="input mono" value={acc.server} onChange={(e) => edit({ server: e.target.value })} placeholder="cliente.ras.yeastar.com ou 200.0.0.10:5060" autoComplete="off" />
-          </label>
+          <ServerPort
+            value={acc.server}
+            transport={acc.transport}
+            onChange={(server) => edit({ server })}
+            hostPlaceholder="cliente.ras.yeastar.com ou 200.0.0.10"
+          />
           <div className="field">
             <span>Transporte</span>
             <TransportPicker value={acc.transport} onChange={(t) => edit({ transport: t })} />

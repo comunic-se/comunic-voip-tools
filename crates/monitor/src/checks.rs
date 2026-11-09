@@ -37,6 +37,35 @@ pub struct Memory {
     pub last_speed: Option<Instant>,
     /// Caminho da última rota ("ip1 > ip2 > …").
     pub last_path: Option<String>,
+    /// SIP sem resposta: última procura de porta e o que achou (" — mas respondeu em…").
+    pub port_probe_at: Option<Instant>,
+    pub moved: Option<String>,
+}
+
+/// O PABX não respondeu SIP onde o item aponta: procura (no máximo a cada 10 min) se ele
+/// responde em outra porta/transporte — "a porta mudou no PABX" vira uma frase no alerta.
+fn moved_hint(server: &str, tr: transport::Transport, mem: &mut Memory) -> String {
+    let fresh = mem.port_probe_at.is_some_and(|t| t.elapsed() < Duration::from_secs(600));
+    if !fresh {
+        mem.port_probe_at = Some(Instant::now());
+        let cur = transport::resolve(server, tr).map(|t| t.port).unwrap_or(tr.default_port());
+        use transport::Transport as T;
+        let found =
+            voip::discover::find_sip_ports(server, &[T::Udp, T::Tcp, T::Tls], Duration::from_millis(1200))
+                .unwrap_or_default();
+        mem.moved = if found.iter().any(|f| f.transport == tr && f.port == cur) {
+            None
+        } else {
+            found.iter().find(|f| f.transport == tr).or(found.first()).map(|f| {
+                format!(
+                    " — mas o PABX respondeu SIP em {}/{}: a porta pode ter mudado",
+                    f.port,
+                    f.transport.name()
+                )
+            })
+        };
+    }
+    mem.moved.clone().unwrap_or_default()
 }
 
 /// Rodadas de MTR por verificação de rota.
@@ -179,7 +208,7 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
             };
             let mut c = match voip::Conn::open(&t, *tr, Duration::from_secs(4)) {
                 Ok(c) => c,
-                Err(e) => return down(e),
+                Err(e) => return down(format!("{e}{}", moved_hint(server, *tr, mem))),
             };
             match qualify::probe(&mut c, &t.host, Duration::from_secs(4)) {
                 Ok((ms, status, agent, _)) => {
@@ -193,12 +222,15 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
                         ..Default::default()
                     };
                     o.extra = serde_json::json!({ "agent": agent, "target": format!("{}:{}", t.ip, t.port) });
+                    mem.moved = None;
                     if let Some(tls) = &c.tls {
                         cert_level(None, tls.verified, alerts, &mut o);
                     }
                     o
                 }
-                Err(e) if e == "sem resposta" => down("o PABX não respondeu SIP (OPTIONS)"),
+                Err(e) if e == "sem resposta" => {
+                    down(format!("o PABX não respondeu SIP (OPTIONS){}", moved_hint(server, *tr, mem)))
+                }
                 Err(e) => down(format!("SIP: {e}")),
             }
         }
@@ -226,7 +258,10 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
                 }
             } else {
                 let f = r.findings.first();
-                down(f.map_or("não registrou".into(), |f| f.title.to_lowercase()))
+                let why = f.map_or("não registrou".into(), |f| f.title.to_lowercase());
+                // nenhuma resposta SIP: pode ser porta mudada no PABX
+                let hint = if r.status.is_none() { moved_hint(server, *tr, mem) } else { String::new() };
+                down(format!("{why}{hint}"))
             }
         }
         CheckSpec::Tcp { host, port, tls } => {

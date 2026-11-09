@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { CheckKind, CheckSpec, MonitorTarget, SipTransport } from "../../lib/core";
 import { TransportPicker } from "../voip/Registro";
+import { ServerPort } from "../../components/ServerPort";
 
 export const kinds: { id: CheckKind; label: string; hint: string }[] = [
   { id: "ping", label: "Ping", hint: "Latência, perda, jitter e MOS de roteador, link ou servidor." },
@@ -140,10 +141,7 @@ export function TargetEditor(props: { target: MonitorTarget; groups: string[]; o
             )}
             {(c.kind === "sip" || c.kind === "register") && (
               <>
-                <label className="field form-grid__wide">
-                  <span>PABX ou servidor SIP</span>
-                  <input className="input mono" value={c.server} onChange={(e) => setCheck({ server: e.target.value })} placeholder="pabx.cliente.com.br:5060" />
-                </label>
+                <ServerPort value={c.server} transport={c.transport} onChange={(server) => setCheck({ server })} />
                 <div className="field">
                   <span>Transporte</span>
                   <TransportPicker value={c.transport} onChange={(tr: SipTransport) => setCheck({ transport: tr })} />

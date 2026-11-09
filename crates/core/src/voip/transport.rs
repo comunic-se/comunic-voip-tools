@@ -149,6 +149,8 @@ pub struct Conn {
     udp: Option<UdpSocket>,
     stream: Option<Stream>,
     buf: Vec<u8>,
+    /// UDP: o sistema avisou "porta inalcançável" (ICMP) — nada escuta SIP nessa porta.
+    pub refused: bool,
 }
 
 pub fn connect_error(e: &std::io::Error) -> String {
@@ -171,7 +173,16 @@ impl Conn {
                     .map_err(|e| e.to_string())?;
                 s.connect(remote).map_err(|e| connect_error(&e))?;
                 let local = s.local_addr().map_err(|e| e.to_string())?;
-                Ok(Conn { transport, local, remote, tls: None, udp: Some(s), stream: None, buf: Vec::new() })
+                Ok(Conn {
+                    transport,
+                    local,
+                    remote,
+                    tls: None,
+                    udp: Some(s),
+                    stream: None,
+                    buf: Vec::new(),
+                    refused: false,
+                })
             }
             Transport::Tcp => {
                 let s = TcpStream::connect_timeout(&remote, timeout).map_err(|e| connect_error(&e))?;
@@ -185,6 +196,7 @@ impl Conn {
                     udp: None,
                     stream: Some(Stream::Tcp(s)),
                     buf: Vec::new(),
+                    refused: false,
                 })
             }
             Transport::Tls => {
@@ -225,6 +237,7 @@ impl Conn {
                     udp: None,
                     stream: Some(Stream::Tls(Box::new(stream))),
                     buf: Vec::new(),
+                    refused: false,
                 })
             }
         }
@@ -257,7 +270,13 @@ impl Conn {
                         }
                         return Some((SipMessage::parse(&raw), raw));
                     }
-                    Err(e) if e.kind() == ErrorKind::ConnectionRefused => return None,
+                    // Linux: ConnectionRefused; Windows: WSAECONNRESET (ConnectionReset)
+                    Err(e)
+                        if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset) =>
+                    {
+                        self.refused = true;
+                        return None;
+                    }
                     Err(_) => {
                         if Instant::now() >= until {
                             return None;

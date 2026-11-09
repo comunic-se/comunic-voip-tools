@@ -79,6 +79,17 @@ pub struct AccountView {
     pub voicemail: String,
     pub is_default: bool,
     pub dnd: bool,
+    /// Para onde a conta conecta de fato: "200.1.2.3:5060 UDP (DNS SRV)".
+    pub address: Option<String>,
+    /// O PABX não responde na porta configurada, mas respondeu nesta.
+    pub suggestion: Option<comunic_core::voip::discover::Found>,
+}
+
+/// Endereço efetivo e porta sugerida de uma conta (vão junto com o estado).
+#[derive(Debug, Clone, Default)]
+pub struct Reach {
+    pub address: Option<String>,
+    pub suggestion: Option<comunic_core::voip::discover::Found>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -211,6 +222,7 @@ impl Shared {
         detail: &str,
         public: Option<String>,
         tls_verified: Option<bool>,
+        reach: Reach,
     ) {
         let default =
             self.config.lock().unwrap_or_else(std::sync::PoisonError::into_inner).default_account.clone();
@@ -238,6 +250,8 @@ impl Shared {
                     voicemail: cfg.voicemail.clone(),
                     is_default: default.as_deref() == Some(&cfg.id),
                     dnd: cfg.dnd,
+                    address: reach.address,
+                    suggestion: reach.suggestion,
                 },
             );
         }
@@ -581,7 +595,7 @@ impl Phone {
         drop(w);
         // contas desativadas aparecem na lista
         for a in cfg.accounts.iter().filter(|a| !a.enabled) {
-            self.shared.account_state(a, "disabled", "Conta desativada", None, None);
+            self.shared.account_state(a, "disabled", "Conta desativada", None, None, Reach::default());
         }
     }
 
@@ -814,6 +828,16 @@ impl Phone {
         let mut v: Vec<Contact> = read_json(&self.shared.dir.join("contatos.json"));
         v.retain(|c| c.id != id);
         write_json(&self.shared.dir.join("contatos.json"), &v)
+    }
+
+    /// Procura em quais portas o PABX responde SIP (UDP, TCP e TLS).
+    pub fn find_ports(&self, server: &str) -> Result<Vec<comunic_core::voip::discover::Found>, String> {
+        use comunic_core::voip::transport::Transport;
+        comunic_core::voip::discover::find_sip_ports(
+            server,
+            &[Transport::Udp, Transport::Tcp, Transport::Tls],
+            Duration::from_millis(1500),
+        )
     }
 
     pub fn trace(&self, account: &str) -> Vec<TraceLine> {

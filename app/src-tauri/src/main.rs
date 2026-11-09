@@ -133,6 +133,7 @@ fn main() {
             phone::phone_trace,
             phone::phone_clear_trace,
             phone::phone_devices,
+            phone::phone_find_ports,
             phone::phone_test_speaker,
             phone::phone_directory,
             applog::app_log,

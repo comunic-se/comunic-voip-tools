@@ -31,6 +31,7 @@ fn robot(user: &str, tone: f32, srv: &str) -> Arc<Phone> {
         label: format!("Robô {user}"),
         enabled: true,
         server: srv.into(),
+        port: None,
         domain: "fakepbx".into(),
         user: user.into(),
         auth_user: String::new(),

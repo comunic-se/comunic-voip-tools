@@ -4,6 +4,7 @@
 //! telefone faria, e mostra a troca de mensagens (ladder) para o técnico.
 
 pub mod digest;
+pub mod discover;
 pub mod qualify;
 pub mod register;
 pub mod transport;

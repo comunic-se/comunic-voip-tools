@@ -1,5 +1,16 @@
 # Novidades
 
+## 1.0.1 — 09/11/2026
+
+### Porta SIP em todo lugar
+- **Discador:** campo **Porta SIP** em cada conta (vazio = 5060/5061 ou o SRV do DNS). Digitar `pabx:5080` no endereço separa a porta sozinho.
+- **Procurar a porta no PABX:** botão na conta que manda um OPTIONS nas portas SIP mais usadas (UDP, TCP e TLS) e mostra onde o PABX responde, com o tempo e o modelo — "Usar" aplica.
+- **A porta mudou no PABX? O discador percebe:** quando nada responde onde a conta aponta (porta fechada, recusa ou registro sem resposta duas vezes seguidas), ele procura sozinho, avisa e mostra o botão **Usar porta X** na conta. Sem resposta via UDP agora é detectada na hora (porta inalcançável), não depois de 32 s.
+- A conta mostra para onde conecta de fato (IP:porta, transporte e se veio do SRV do DNS), e a cada falha de registro o endereço é resolvido de novo (pega mudança de IP/porta no DNS).
+- **Monitor:** os itens "Serviço SIP" e "Registro de ramal" têm campo de porta separado e, quando o PABX para de responder, o alerta diz se ele está respondendo em outra porta ("a porta pode ter mudado").
+- **VoIP → Registro:** campo de porta separado.
+
+
 ## 1.0.0 — 06/11/2026
 
 Primeira versão completa do Comunic - Voip Tools.

@@ -741,7 +741,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "comunic-core",
  "comunic-monitor",
@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "clap",
  "comunic-core",
@@ -769,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "dns-lookup",
@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-monitor"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "comunic-core",
  "lettre",
@@ -804,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-phone"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes",
  "base64 0.22.1",

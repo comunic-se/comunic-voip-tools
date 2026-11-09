@@ -52,6 +52,9 @@ pub struct AccountConfig {
     #[serde(default = "yes")]
     pub enabled: bool,
     pub server: String,
+    /// Porta SIP do PABX. Vazio = porta padrão do transporte (5060/5061) ou o SRV do DNS.
+    #[serde(default)]
+    pub port: Option<u16>,
     #[serde(default)]
     pub domain: String,
     pub user: String,
@@ -93,6 +96,16 @@ impl AccountConfig {
             self.user.trim()
         } else {
             self.auth_user.trim()
+        }
+    }
+    /// Endereço para conectar: o servidor com a porta da conta (se informada).
+    pub fn server_addr(&self) -> String {
+        match self.port.filter(|p| *p > 0) {
+            Some(p) => {
+                let (host, _) = comunic_core::voip::transport::split_server(&self.server);
+                format!("{host}:{p}")
+            }
+            None => self.server.trim().to_string(),
         }
     }
     pub fn title(&self) -> String {
@@ -190,6 +203,12 @@ impl PhoneConfig {
         let secrets: HashMap<String, String> = read_json_or_backup(&dir.join("segredos.json"));
         for a in &mut c.accounts {
             a.password = secrets.get(&a.id).cloned().unwrap_or_default();
+            // contas da 1.0.0 guardavam "pabx:5080" no servidor: a porta vai para o campo dela
+            let (host, p) = comunic_core::voip::transport::split_server(&a.server);
+            if let (Some(p), None) = (p, a.port) {
+                a.port = Some(p);
+                a.server = host;
+            }
         }
         c
     }
@@ -241,6 +260,17 @@ impl PhoneConfig {
                     .unwrap_or_default();
             }
             a.server = a.server.trim().to_string();
+            // "pabx:5080" no campo do servidor vira a porta da conta
+            let (host, p) = comunic_core::voip::transport::split_server(&a.server);
+            if let Some(p) = p {
+                if a.port.is_none() {
+                    a.port = Some(p);
+                }
+                a.server = host;
+            }
+            if a.port == Some(0) {
+                a.port = None;
+            }
             a.user = a.user.trim().to_string();
             if a.id.trim().is_empty() {
                 a.id = format!("a{}", comunic_core::net::sip::rand_token(8));
@@ -265,6 +295,7 @@ mod tests {
             label: String::new(),
             enabled: true,
             server: "pabx".into(),
+            port: None,
             domain: String::new(),
             user: "1001".into(),
             auth_user: String::new(),

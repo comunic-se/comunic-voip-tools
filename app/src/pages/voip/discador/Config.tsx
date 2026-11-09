@@ -9,6 +9,7 @@ import {
   usePhone,
   type AccountConfig,
   type CodecId,
+  type FoundPort,
   type Devices,
   type PhoneConfig,
 } from "../../../lib/phone";
@@ -126,7 +127,8 @@ export function Config({ startNew, onClose }: { startNew: boolean; onClose: () =
                         <div className="acc-list__titles">
                           <span className="strong">{a.label || (a.user ? `${a.user}@${a.server}` : "Nova conta")}</span>
                           <span className="muted small">
-                            {a.user || "—"} · {a.server || "sem PABX"} · {a.transport.toUpperCase()}
+                            {a.user || "—"} · {a.server || "sem PABX"}
+                            {a.port ? `:${a.port}` : ""} · {a.transport.toUpperCase()}
                             {a.srtp !== "off" && " · SRTP"}
                             {view && ` · ${view.detail}`}
                           </span>
@@ -255,6 +257,54 @@ export function Config({ startNew, onClose }: { startNew: boolean; onClose: () =
   );
 }
 
+/** Procura em quais portas o PABX responde SIP e deixa escolher uma. */
+function PortFinder({ server, onPick }: { server: string; onPick: (f: FoundPort) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<FoundPort[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  async function go() {
+    setBusy(true);
+    setErr(null);
+    setFound(null);
+    try {
+      setFound(await phone.findPorts(server.trim()));
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="port-finder">
+      <button type="button" className="btn btn--sm" onClick={go} disabled={busy || !server.trim()} title="Manda um OPTIONS SIP nas portas mais usadas (UDP, TCP e TLS) e mostra onde o PABX responde">
+        {busy ? "Procurando…" : "Procurar a porta no PABX"}
+      </button>
+      {err && <span className="error small">{err}</span>}
+      {found && found.length === 0 && (
+        <span className="muted small">Nenhuma porta SIP comum respondeu. Confira o endereço, o firewall ou se o PABX bloqueou este IP.</span>
+      )}
+      {found && found.length > 0 && (
+        <ul className="port-finder__list">
+          {found.map((f) => (
+            <li key={`${f.transport}-${f.port}`}>
+              <span className="mono">
+                {f.port}/{f.transport.toUpperCase()}
+              </span>
+              <span className="muted small">
+                {f.ms.toLocaleString("pt-BR")} ms · {f.status}
+                {f.agent && ` · ${f.agent}`}
+              </span>
+              <button type="button" className="btn btn--sm" onClick={() => onPick(f)}>
+                Usar
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function AccountEditor({ a, pbxs, onChange }: { a: AccountConfig; pbxs: PbxView[]; onChange: (p: Partial<AccountConfig>) => void }) {
   const [show, setShow] = useState(false);
   const move = (i: number, d: number) => {
@@ -278,8 +328,34 @@ function AccountEditor({ a, pbxs, onChange }: { a: AccountConfig; pbxs: PbxView[
         </label>
         <label className="field">
           <span>PABX (endereço)</span>
-          <input className="input mono" value={a.server} onChange={(e) => onChange({ server: e.target.value })} placeholder="pabx.cliente.com.br ou 200.0.0.10:5060" />
+          <input
+            className="input mono"
+            value={a.server}
+            onChange={(e) => onChange({ server: e.target.value })}
+            onBlur={() => {
+              // "pabx:5080" digitado junto: a porta vai para o campo dela
+              const m = a.server.trim().match(/^(?:sips?:)?([^:/;]+):(\d{1,5})$/);
+              if (m) onChange({ server: m[1], port: a.port ?? Number(m[2]) });
+            }}
+            placeholder="pabx.cliente.com.br ou 200.0.0.10"
+          />
         </label>
+        <div className="field">
+          <span>Porta SIP</span>
+          <input
+            className="input mono"
+            type="number"
+            min={1}
+            max={65535}
+            value={a.port ?? ""}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              onChange({ port: e.target.value === "" || !n ? null : Math.min(65535, Math.max(1, Math.round(n))) });
+            }}
+            placeholder={`${a.transport === "tls" ? 5061 : 5060} (padrão) ou SRV do DNS`}
+          />
+          <PortFinder server={a.server} onPick={(f) => onChange({ port: f.port, transport: f.transport })} />
+        </div>
         <label className="field">
           <span>Ramal</span>
           <input className="input mono" value={a.user} onChange={(e) => onChange({ user: e.target.value })} placeholder="1001" />

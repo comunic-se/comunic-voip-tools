@@ -213,6 +213,15 @@ pub async fn phone_clear_trace(app: AppHandle, account: String) -> Result<(), St
     .await
 }
 
+/// Em quais portas (UDP/TCP/TLS) o PABX responde SIP.
+#[tauri::command]
+pub async fn phone_find_ports(
+    app: AppHandle,
+    server: String,
+) -> Result<Vec<comunic_core::voip::discover::Found>, String> {
+    blocking(move || get(&app)?.find_ports(&server)).await
+}
+
 #[tauri::command]
 pub async fn phone_devices() -> Result<comunic_phone::audio::Devices, String> {
     blocking(|| Ok(comunic_phone::audio::devices())).await

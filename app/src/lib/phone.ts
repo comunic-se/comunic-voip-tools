@@ -14,6 +14,8 @@ export interface AccountConfig {
   label: string;
   enabled: boolean;
   server: string;
+  /** Porta SIP do PABX; null = padrão do transporte (5060/5061) ou SRV do DNS. */
+  port: number | null;
   domain: string;
   user: string;
   auth_user: string;
@@ -58,6 +60,18 @@ export interface AccountView {
   voicemail: string;
   is_default: boolean;
   dnd: boolean;
+  /** Para onde a conta conecta de fato: "200.1.2.3:5060 UDP (DNS SRV)". */
+  address: string | null;
+  /** O PABX não responde na porta configurada, mas respondeu nesta. */
+  suggestion: FoundPort | null;
+}
+
+export interface FoundPort {
+  transport: SipTransport;
+  port: number;
+  ms: number;
+  status: string;
+  agent: string | null;
 }
 
 export interface CallView {
@@ -205,6 +219,13 @@ export const phone = {
   trace: (account: string) => call<TraceLine[]>("phone_trace", { account }),
   clearTrace: (account: string) => call<void>("phone_clear_trace", { account }),
   devices: () => call<Devices>("phone_devices"),
+  findPorts: (server: string) => call<FoundPort[]>("phone_find_ports", { server }),
+  /** Troca a porta/transporte de uma conta e salva. */
+  async usePort(account: string, f: Pick<FoundPort, "transport" | "port">) {
+    const cfg = await phone.config();
+    const accounts = cfg.accounts.map((a) => (a.id === account ? { ...a, port: f.port, transport: f.transport } : a));
+    return phone.saveConfig({ ...cfg, accounts });
+  },
   testSpeaker: () => call<void>("phone_test_speaker"),
   directory: () =>
     call<DirectoryEntry[]>("phone_directory").then((l) => {
@@ -366,6 +387,7 @@ export const newAccount = (): AccountConfig => ({
   label: "",
   enabled: true,
   server: "",
+  port: null,
   domain: "",
   user: "",
   auth_user: "",

@@ -150,6 +150,14 @@ pub(crate) struct Worker {
     /// INVITEs de chamadas já encerradas por nós (canceladas): a resposta que chegar depois
     /// ainda precisa de ACK — e um 200 atrasado, de ACK + BYE, senão o outro lado fica na linha.
     zombies: Vec<(String, Request, Instant)>,
+    /// Para onde conectou de fato ("200.1.2.3:5060 UDP").
+    address: Option<String>,
+    /// Falhas seguidas sem resposta do PABX (conexão ou registro).
+    unreachable: u32,
+    /// Procura da porta em andamento / feita por último.
+    discovery: Option<std::sync::mpsc::Receiver<Result<Vec<comunic_core::voip::discover::Found>, String>>>,
+    discovery_at: Option<Instant>,
+    suggestion: Option<comunic_core::voip::discover::Found>,
     /// Mudou servidor/ramal/senha durante uma chamada: reconecta quando ela acabar.
     pending_reconnect: Option<Box<AccountConfig>>,
     domain: String,
@@ -191,6 +199,11 @@ impl Worker {
             ended: Vec::new(),
             zombies: Vec::new(),
             pending_reconnect: None,
+            address: None,
+            unreachable: 0,
+            discovery: None,
+            discovery_at: None,
+            suggestion: None,
         };
         w.publish_account("connecting", "Conectando ao PABX…");
         w.main_loop();
@@ -234,6 +247,13 @@ impl Worker {
                     None => {
                         if !conn.alive() {
                             self.lost_connection("o PABX fechou a conexão");
+                        } else if conn.refused {
+                            // ICMP "porta inalcançável": nada escuta SIP nessa porta do PABX
+                            let at = self.address.clone().unwrap_or_default();
+                            self.not_reachable();
+                            self.lost_connection(&format!(
+                                "nada responde SIP em {at} (porta fechada no PABX ou porta errada na conta)"
+                            ));
                         }
                         break;
                     }
@@ -246,8 +266,10 @@ impl Worker {
 
     fn connect(&mut self) {
         let tr = self.cfg.transport;
-        let res = resolve(&self.cfg.server, tr).and_then(|t| {
+        let res = resolve(&self.cfg.server_addr(), tr).and_then(|t| {
             self.server_host = t.host.clone();
+            self.address =
+                Some(format!("{}:{} {}{}", t.ip, t.port, tr.name(), if t.srv { " (DNS SRV)" } else { "" }));
             self.domain = if self.cfg.domain.trim().is_empty() {
                 t.host.clone()
             } else {
@@ -283,8 +305,80 @@ impl Worker {
                 self.connect_fails += 1;
                 let secs = (10u64 << self.connect_fails.min(5)).min(300);
                 self.connect_at = Instant::now() + Duration::from_secs(secs);
+                // DNS que não resolve não é porta errada; recusa/sem resposta pode ser
+                if !e.contains("DNS") && !e.contains("Informe") {
+                    self.not_reachable();
+                }
                 self.publish_account("failed", &format!("{e} — nova tentativa em {secs} s"));
             }
+        }
+    }
+
+    /// O PABX não respondeu onde a conta aponta. Na segunda vez seguida, procura (em segundo
+    /// plano, no máximo a cada 10 min) se ele responde SIP em outra porta ou transporte.
+    fn not_reachable(&mut self) {
+        self.unreachable += 1;
+        let due = self.discovery_at.is_none_or(|t| t.elapsed() > Duration::from_secs(600));
+        if self.unreachable < 2 || !due || self.discovery.is_some() {
+            return;
+        }
+        self.discovery_at = Some(Instant::now());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (host, _) = comunic_core::voip::transport::split_server(&self.cfg.server);
+        std::thread::spawn(move || {
+            use comunic_core::voip::transport::Transport as T;
+            let r = comunic_core::voip::discover::find_sip_ports(
+                &host,
+                &[T::Udp, T::Tcp, T::Tls],
+                Duration::from_millis(1500),
+            );
+            let _ = tx.send(r);
+        });
+        self.discovery = Some(rx);
+    }
+
+    /// Resultado da procura de porta: sugere a melhor se não for a configurada.
+    fn poll_discovery(&mut self) {
+        let Some(rx) = self.discovery.as_ref() else { return };
+        let Ok(r) = rx.try_recv() else { return };
+        self.discovery = None;
+        let Ok(found) = r else { return };
+        let port_now = self.cfg.port.unwrap_or_else(|| {
+            self.address
+                .as_ref()
+                .and_then(|a| a.split_whitespace().next()?.rsplit_once(':')?.1.parse().ok())
+                .unwrap_or(self.cfg.transport.default_port())
+        });
+        let same =
+            |f: &comunic_core::voip::discover::Found| f.transport == self.cfg.transport && f.port == port_now;
+        if found.iter().any(same) || self.reg.registered {
+            return; // responde onde está configurado: o problema é outro
+        }
+        // prefere o mesmo transporte; senão o mais rápido
+        let best = found.iter().find(|f| f.transport == self.cfg.transport).or(found.first()).cloned();
+        if let Some(b) = best {
+            self.shared.notice(
+                "warning",
+                &format!(
+                    "{}: o PABX não responde em {}/{}, mas respondeu SIP em {}/{}{}. A porta pode ter mudado no PABX — use o botão \"Usar porta {}\" na conta.",
+                    self.cfg.title(),
+                    port_now,
+                    self.cfg.transport.name(),
+                    b.port,
+                    b.transport.name(),
+                    b.agent.as_ref().map(|a| format!(" ({a})")).unwrap_or_default(),
+                    b.port
+                ),
+            );
+            let detail = format!(
+                "nada responde SIP em {}/{} — o PABX respondeu em {}/{}",
+                port_now,
+                self.cfg.transport.name(),
+                b.port,
+                b.transport.name()
+            );
+            self.suggestion = Some(b);
+            self.publish_account("failed", &detail);
         }
     }
 
@@ -408,14 +502,16 @@ impl Worker {
                 }
                 self.reg.registered = true;
                 self.reg.failures = 0;
+                self.unreachable = 0;
+                self.suggestion = None;
                 self.reg.expires = granted;
                 let refresh =
                     (granted as u64 * 85 / 100).max(granted.saturating_sub(60).max(20) as u64 / 2).max(15);
                 self.reg.refresh_at = Some(Instant::now() + Duration::from_secs(refresh));
                 let detail = format!(
-                    "Registrado em {} por {} (validade {} s){}",
+                    "Registrado em {} ({}) — validade {} s{}",
                     self.server_host,
-                    self.cfg.transport.name(),
+                    self.address.clone().unwrap_or_else(|| self.cfg.transport.name().into()),
                     granted,
                     match self.public {
                         Some(p) => format!(" · NAT: PABX vê {p}"),
@@ -474,7 +570,9 @@ impl Worker {
 
     fn publish_account(&self, state: &str, detail: &str) {
         let tls = self.conn.as_ref().and_then(|c| c.tls.as_ref()).map(|t| t.verified);
-        self.shared.account_state(&self.cfg, state, detail, self.public.map(|p| p.to_string()), tls);
+        let reach =
+            crate::phone::Reach { address: self.address.clone(), suggestion: self.suggestion.clone() };
+        self.shared.account_state(&self.cfg, state, detail, self.public.map(|p| p.to_string()), tls, reach);
     }
 
     // ───────────────────────────────────────── envio e transações
@@ -550,6 +648,7 @@ impl Worker {
     }
 
     fn timers(&mut self) {
+        self.poll_discovery();
         let now = Instant::now();
         let udp = self.cfg.transport == Transport::Udp;
         // retransmissões e tempo esgotado
@@ -682,12 +781,15 @@ impl Worker {
                 self.reg.failures += 1;
                 let secs = (20u64 << self.reg.failures.min(4)).min(300);
                 self.reg.retry_at = Some(Instant::now() + Duration::from_secs(secs));
+                let at = self.address.clone().unwrap_or_default();
+                self.not_reachable();
                 self.publish_account(
                     "failed",
-                    &format!("o PABX não respondeu ao registro — nova tentativa em {secs} s"),
+                    &format!("o PABX não respondeu ao registro em {at} — nova tentativa em {secs} s"),
                 );
-                if self.cfg.transport != Transport::Udp {
-                    self.lost_connection("o PABX não respondeu");
+                // reconecta resolvendo de novo (pega mudança de IP/porta no DNS/SRV)
+                if self.conn.is_some() {
+                    self.lost_connection(&format!("o PABX não respondeu ao registro em {at}"));
                 }
             }
             "INVITE" => {
@@ -2102,6 +2204,7 @@ impl Worker {
             }
             Cmd::Update(cfg) => {
                 let reconnect = cfg.server != self.cfg.server
+                    || cfg.port != self.cfg.port
                     || cfg.transport != self.cfg.transport
                     || cfg.user != self.cfg.user
                     || cfg.auth_user != self.cfg.auth_user
@@ -2129,6 +2232,10 @@ impl Worker {
         self.cfg = *cfg;
         self.conn = None;
         self.public = None;
+        self.address = None;
+        self.suggestion = None;
+        self.unreachable = 0;
+        self.discovery = None;
         self.reg =
             Reg { call_id: format!("{}@comunic", rand_token(20)), from_tag: tag(), ..Default::default() };
         self.connect_at = Instant::now();
@@ -2138,7 +2245,14 @@ impl Worker {
 
     fn publish_account_current(&self) {
         let (s, d) = if self.reg.registered {
-            ("registered", format!("Registrado em {} por {}", self.server_host, self.cfg.transport.name()))
+            (
+                "registered",
+                format!(
+                    "Registrado em {} ({})",
+                    self.server_host,
+                    self.address.clone().unwrap_or_else(|| self.cfg.transport.name().into())
+                ),
+            )
         } else if self.conn.is_none() {
             ("connecting", "Conectando ao PABX…".to_string())
         } else if !self.cfg.register {

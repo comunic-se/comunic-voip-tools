@@ -196,11 +196,26 @@ function AccountChip({ a, onLog }: { a: AccountView; onLog: () => void }) {
           {a.dnd && <span className="badge badge--warn">não perturbe</span>}
         </span>
         <span className="muted small acc-chip__detail">
-          {accountStateLabel[a.state]} · {a.transport}
+          {accountStateLabel[a.state]} · {a.address ?? a.transport}
           {a.transport === "TLS" && a.tls_verified === false && " · certificado não confere"}
           {a.state === "failed" && ` · ${a.detail}`}
         </span>
       </div>
+      {a.suggestion && (
+        <button
+          type="button"
+          className="btn btn--sm btn--primary"
+          title={`O PABX não responde onde a conta aponta, mas respondeu SIP em ${a.suggestion.port}/${a.suggestion.transport.toUpperCase()}${a.suggestion.agent ? ` (${a.suggestion.agent})` : ""}`}
+          onClick={() =>
+            phone
+              .usePort(a.id, a.suggestion!)
+              .then(() => notify("info", `${a.label}: agora em ${a.suggestion!.port}/${a.suggestion!.transport.toUpperCase()}.`))
+              .catch((e) => notify("error", errorText(e)))
+          }
+        >
+          Usar porta {a.suggestion.port}/{a.suggestion.transport.toUpperCase()}
+        </button>
+      )}
       {a.mwi_new > 0 && (
         <span className="acc-chip__mwi" title={`${a.mwi_new} recado(s) novo(s) na caixa postal`}>
           <Voicemail size={14} aria-hidden /> {a.mwi_new}
