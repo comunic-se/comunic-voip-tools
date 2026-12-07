@@ -625,7 +625,8 @@ fn main() {
                         }
                         probe::NatEvent::Probe { wait_s, kept } => {
                             eprintln!(
-                                "\r{wait_s} s de silêncio: {}                    ",
+                                "\r{:60}\r{wait_s} s de silêncio: {}",
+                                "",
                                 if kept { "mantida" } else { "CAIU" }
                             )
                         }

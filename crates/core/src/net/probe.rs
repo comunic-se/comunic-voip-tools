@@ -547,7 +547,7 @@ pub fn nat(t: &Target, max_wait_s: u16, cancel: &Cancel, mut on: impl FnMut(NatE
         let _ = s.set_nonblocking(true);
     }
     let mut filt_seen = false;
-    while t0.elapsed().as_secs() <= total && !cancel.is_cancelled() {
+    while t0.elapsed().as_secs() <= total + 1 && !cancel.is_cancelled() {
         if let Some(f) = &filt {
             while let Ok((n, from)) = f.recv_from(&mut b) {
                 if from.port() == h.alt_port && matches!(Msg::decode(&b[..n]), Some(Msg::NatBack { .. })) {
@@ -577,6 +577,13 @@ pub fn nat(t: &Target, max_wait_s: u16, cancel: &Cancel, mut on: impl FnMut(NatE
         }
         on(NatEvent::Waiting { elapsed_s: elapsed, total_s: total });
         std::thread::sleep(Duration::from_millis(200));
+    }
+    // o que não voltou até o fim da espera caiu (a menos que o técnico tenha cancelado)
+    if !cancel.is_cancelled() {
+        for (w, _) in pending {
+            r.probes.push(NatProbe { wait_s: w, kept: false });
+            on(NatEvent::Probe { wait_s: w, kept: false });
+        }
     }
     r.open_filtering = filt.as_ref().map(|_| filt_seen);
     r.probes.sort_by_key(|p| p.wait_s);
