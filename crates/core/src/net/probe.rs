@@ -16,8 +16,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_LABEL: &str = "Servidor Comunic";
 const K: &[u8] = b"ComunicVT";
-/// Endereço do servidor padrão, ofuscado como no SIP ALG. Vazio = ainda não definido.
-const D: &[u8] = &[];
+/// Endereço do servidor padrão (VPS da Magalu), ofuscado como no SIP ALG.
+const D: &[u8] = &[114, 88, 90, 91, 87, 90, 77, 103, 103, 115, 65, 92, 66];
 
 /// Servidor alvo: (IP, porta de controle, nome exibido).
 #[derive(Debug, Clone)]
@@ -653,12 +653,12 @@ mod tests {
     }
 
     #[test]
-    fn no_default_server_leaks_or_crashes() {
-        // enquanto o endereço padrão não estiver definido, o erro é claro
-        if D.is_empty() {
-            std::env::remove_var("COMUNIC_PROBE_SERVER");
-            assert!(target(None).unwrap_err().contains(DEFAULT_LABEL));
-        }
+    fn default_server_never_shows_its_address() {
+        std::env::remove_var("COMUNIC_PROBE_SERVER");
+        let t = target(None).unwrap();
+        assert_eq!(t.label, DEFAULT_LABEL);
+        assert!(!t.label.contains(&t.ip.to_string()));
+        assert_eq!(t.control_port, wire::DEFAULT_CONTROL_PORT);
         assert_eq!(target(Some("127.0.0.1:7100")).unwrap().control_port, 7100);
     }
 

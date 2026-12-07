@@ -18,7 +18,8 @@ use crate::verdict::{Finding, Level};
 pub const DEFAULT_LABEL: &str = "Servidor Comunic";
 const DETECTOR_USER: &str = "sip-alg-detector-daemon";
 const K: &[u8] = b"ComunicVT";
-const D: &[u8] = &[114, 86, 84, 91, 95, 81, 83, 120, 102, 113, 92, 67, 68, 94, 80];
+/// Espelho do Servidor Comunic (comunic-probe na VPS da Magalu, mesmo IP do teste RTP/NAT).
+const D: &[u8] = &[114, 88, 90, 91, 87, 90, 77, 103, 103, 115, 65, 92, 66];
 
 fn default_server() -> String {
     D.iter().enumerate().map(|(i, c)| (c ^ K[i % K.len()]) as char).collect()
