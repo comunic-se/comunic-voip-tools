@@ -43,19 +43,37 @@ sudo chown ubuntu: /opt/comunic-probe
 git clone https://github.com/comunic-se/comunic-voip-tools /opt/comunic-probe/src
 ```
 
-## 3. Configurar e subir
+## 3. Levar o binário para a VPS
+
+A VPS não compila nada, porque não tem disco nem memória sobrando ao lado do UniFi e do MongoDB.
+O binário estático (cerca de 1,4 MB, sem dependências) é gerado numa máquina de desenvolvimento
+Linux ou WSL:
+
+```bash
+deploy/probe/compilar-binario.sh      # cria deploy/probe/comunic-probe e mostra o SHA-256
+```
+
+Depois, copie o binário para a VPS. No Windows, rode no PowerShell, na pasta onde está o arquivo:
+
+```powershell
+scp .\comunic-probe ubuntu@IP-DA-VPS:/opt/comunic-probe/src/deploy/probe/comunic-probe
+```
+
+## 4. Configurar e subir
 
 ```bash
 cd /opt/comunic-probe/src/deploy/probe
+sha256sum comunic-probe               # confira com o SHA-256 que foi mostrado na compilação
+chmod +x comunic-probe
 cp .env.example .env
 sed -i "s/^COMUNIC_PROBE_SECRET=.*/COMUNIC_PROBE_SECRET=$(openssl rand -hex 32)/" .env
 sudo docker compose up -d --build
 ```
 
-A primeira compilação leva alguns minutos. Depois disso o container sobe sozinho com a VPS
-(`restart: unless-stopped`).
+A imagem é montada a partir do zero (`FROM scratch`): tem cerca de 2 MB e não baixa nada da
+internet. O container sobe sozinho com a VPS (`restart: unless-stopped`).
 
-## 4. Conferir
+## 5. Conferir
 
 ```bash
 sudo docker compose ps          # STATUS deve mostrar "healthy"
@@ -71,6 +89,8 @@ comunic-voip-tools nat-servidor --max 120
 ```
 
 ## Atualizar
+
+Gere o binário novo (passo 3), copie com `scp` e rode:
 
 ```bash
 cd /opt/comunic-probe/src

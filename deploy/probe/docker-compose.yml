@@ -1,6 +1,7 @@
 # Servidor de testes da Comunic na VPS (ao lado do UniFi, em outro projeto do Compose).
 #
 #   cd deploy/probe
+#   (copie para cá o binário comunic-probe — veja README.md)
 #   cp .env.example .env      # e troque o COMUNIC_PROBE_SECRET
 #   sudo docker compose up -d --build
 #
@@ -10,9 +11,9 @@ name: comunic-probe
 
 services:
   probe:
-    build:
-      context: ../..
-      dockerfile: crates/probe/Dockerfile
+    # Imagem "scratch" com o binário estático desta pasta: nada é compilado nem baixado na VPS.
+    # (Para compilar dentro do Docker numa máquina com folga: context ../.. e dockerfile crates/probe/Dockerfile.)
+    build: .
     image: comunic-probe:local
     container_name: comunic-probe
     restart: unless-stopped
