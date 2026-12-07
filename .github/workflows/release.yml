@@ -1,0 +1,69 @@
+# Gera os instaladores do Windows e publica a release no GitHub.
+# Dispara ao enviar uma tag vX.Y.Z (ou manualmente, em Actions → Release → Run workflow).
+# As notas vêm de docs/releases/X.Y.Z.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag a publicar (ex.: v1.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Conferir versão
+        shell: pwsh
+        run: |
+          $v = (Get-Content app/package.json | ConvertFrom-Json).version
+          if ("v$v" -ne $env:TAG) { throw "A tag $env:TAG não bate com a versão do app ($v)" }
+          if (-not (Test-Path "docs/releases/$v.md")) { throw "Faltam as notas em docs/releases/$v.md" }
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Instaladores (NSIS e MSI)
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build
+
+      - name: Publicar release
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem target/release/bundle/nsis/*.exe) + @(Get-ChildItem target/release/bundle/msi/*.msi)
+          if ($files.Count -ne 2) { throw "Esperava 2 instaladores, achei $($files.Count)" }
+          $files | ForEach-Object { if ($_.Name -notmatch [regex]::Escape("_$env:VERSION`_")) { throw "Nome sem a versão: $($_.Name)" } }
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG --title "Comunic - Voip Tools $env:VERSION" --notes-file "docs/releases/$env:VERSION.md" --latest --verify-tag
+          }
+          gh release upload $env:TAG $files.FullName --clobber
+          Get-FileHash $files.FullName -Algorithm SHA256 | Format-Table -AutoSize
