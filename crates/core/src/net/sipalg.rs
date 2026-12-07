@@ -652,6 +652,27 @@ mod tests {
         port
     }
 
+    /// O espelho do comunic-probe fala o mesmo formato que o servidor usado hoje (UDP e TCP).
+    #[test]
+    fn works_with_comunic_probe_mirror() {
+        let p = comunic_probe::server::start(comunic_probe::server::Config {
+            bind: std::net::Ipv4Addr::LOCALHOST,
+            sip_port: 0,
+            control_port: 0,
+            alt_port: 0,
+            rtp_port: 0,
+            report_every: None,
+            ..Default::default()
+        })
+        .unwrap()
+        .ports;
+        for tr in ["UDP", "TCP"] {
+            let t = one("127.0.0.1".parse().unwrap(), "127.0.0.1", p.sip, tr, Duration::from_secs(2));
+            assert!(t.ok && !t.modified, "{t:?}");
+            assert!(t.seen_from.as_deref().is_some_and(|s| s.starts_with("127.0.0.1:")), "{t:?}");
+        }
+    }
+
     #[test]
     fn clean_path_is_not_alg() {
         let port = fake_mirror(false);

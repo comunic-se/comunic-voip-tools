@@ -1,5 +1,12 @@
 # Novidades
 
+## Em desenvolvimento
+
+### Servidor de testes da Comunic (`comunic-probe`)
+- Novo servidor (Rust, Docker) com eco RTP, espelho SIP ALG, DSCP e teste de expiração de NAT, pronto para a VPS da Magalu ao lado do UniFi (`deploy/probe`).
+- **CLI:** `rtp` (voz simulada até o servidor e de volta: perda, jitter e MOS de envio e de recebimento, e se o DSCP EF chega) e `nat-servidor` (porta preservada, NAT simétrico, filtragem e quanto tempo o roteador mantém a sessão UDP).
+- O app ainda não usa o servidor: as telas e a troca do espelho do SIP ALG entram depois que o servidor estiver no ar.
+
 ## 1.0.1 — 09/11/2026
 
 ### Porta SIP em todo lugar

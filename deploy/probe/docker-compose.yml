@@ -1,0 +1,36 @@
+# Servidor de testes da Comunic na VPS (ao lado do UniFi, em outro projeto do Compose).
+#
+#   cd deploy/probe
+#   cp .env.example .env      # e troque o COMUNIC_PROBE_SECRET
+#   sudo docker compose up -d --build
+#
+# Não mexe no UniFi (/opt/unifi): portas diferentes, rede diferente e limites de CPU/memória
+# para não disputar recursos com o controlador e o MongoDB.
+name: comunic-probe
+
+services:
+  probe:
+    build:
+      context: ../..
+      dockerfile: crates/probe/Dockerfile
+    image: comunic-probe:local
+    container_name: comunic-probe
+    restart: unless-stopped
+    # Rede do host: o servidor vê o IP:porta real do cliente (teste de NAT), recebe o DSCP intacto
+    # e o eco RTP não passa pelo NAT do Docker. As portas abaixo não colidem com as do UniFi
+    # (3478/udp, 6789, 8080, 8443, 8843, 8880).
+    network_mode: host
+    env_file: .env
+    # Roda como root só para abrir a 5060; todas as outras permissões são retiradas.
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    mem_limit: 64m
+    cpus: 0.5
+    pids_limit: 600
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

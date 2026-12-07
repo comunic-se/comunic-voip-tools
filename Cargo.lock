@@ -772,6 +772,7 @@ name = "comunic-core"
 version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
+ "comunic-probe",
  "dns-lookup",
  "flate2",
  "libc",
@@ -818,6 +819,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+]
+
+[[package]]
+name = "comunic-probe"
+version = "1.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "sha2",
 ]
 
 [[package]]

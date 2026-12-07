@@ -1,0 +1,25 @@
+[package]
+name = "comunic-probe"
+description = "Servidor de testes da Comunic (eco RTP, espelho SIP ALG, DSCP e expiração de NAT) e o protocolo usado pelo app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[features]
+default = ["server"]
+# Sem esta feature fica só o protocolo (`wire`), usado pelo app e pela CLI.
+server = ["dep:sha2", "dep:base64", "dep:libc"]
+
+[[bin]]
+name = "comunic-probe"
+path = "src/main.rs"
+required-features = ["server"]
+
+[dependencies]
+sha2 = { version = "0.10", optional = true }
+base64 = { version = "0.22", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }

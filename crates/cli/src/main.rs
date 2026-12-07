@@ -2,8 +2,8 @@
 
 use clap::{Parser, Subcommand, ValueEnum};
 use comunic_core::net::{
-    adapters, br, cgnat, connections, dns, health, internet, mtr, mtu, ping, ports, resolve_v4, routes,
-    scanner, sipalg, speed, stability, status, stun, wifi,
+    adapters, br, cgnat, connections, dns, health, internet, mtr, mtu, ping, ports, probe, resolve_v4,
+    routes, scanner, sipalg, speed, stability, status, stun, wifi,
 };
 use comunic_core::quality::{estimate, Codec, Measurement};
 use comunic_core::verdict::{Finding, Level};
@@ -83,6 +83,27 @@ enum Command {
         /// Espera máxima em segundos (15 a 300)
         #[arg(long, default_value_t = 120)]
         max: u64,
+    },
+    /// Voz simulada até o Servidor Comunic e de volta: perda, jitter e MOS por sentido, e DSCP
+    Rtp {
+        /// Duração em segundos (3 a 300)
+        #[arg(short, long, default_value_t = 15)]
+        segundos: u64,
+        /// Não marca os pacotes com DSCP EF (46)
+        #[arg(long)]
+        sem_dscp: bool,
+        /// Outro servidor de testes: host[:porta] (ou variável COMUNIC_PROBE_SERVER)
+        #[arg(long)]
+        servidor: Option<String>,
+    },
+    /// NAT com o Servidor Comunic: tipo, porta preservada e expiração real da sessão UDP
+    NatServidor {
+        /// Maior silêncio testado, em segundos (15 a 900)
+        #[arg(long, default_value_t = 300)]
+        max: u16,
+        /// Outro servidor de testes: host[:porta] (ou variável COMUNIC_PROBE_SERVER)
+        #[arg(long)]
+        servidor: Option<String>,
     },
     /// Estabilidade: gateway, DNS e internet (e o PABX) pingados em paralelo
     Stability {
@@ -186,6 +207,13 @@ fn opt<T: ToString>(v: Option<T>) -> String {
 fn host(h: &str) -> std::net::Ipv4Addr {
     resolve_v4(h).unwrap_or_else(|| {
         eprintln!("Não foi possível resolver \"{h}\".");
+        std::process::exit(2)
+    })
+}
+
+fn probe_target(servidor: Option<&str>) -> probe::Target {
+    probe::target(servidor).unwrap_or_else(|e| {
+        eprintln!("{e}");
         std::process::exit(2)
     })
 }
@@ -542,6 +570,91 @@ fn main() {
             }
             println!("Local {} · Público {}", opt(r.local), opt(r.public));
             finding(&r.finding);
+        }
+        Command::Rtp { segundos, sem_dscp, servidor } => {
+            let t = probe_target(servidor.as_deref());
+            let r = probe::rtp_echo(&t, segundos, !sem_dscp, &Cancel::new(), |done, total| {
+                if !json {
+                    eprint!("\renviando voz… {} de {} s   ", done / 50, total / 50)
+                }
+            });
+            if !json {
+                eprint!("\r                                   \r");
+            }
+            if json {
+                return print_json(&r);
+            }
+            println!("Servidor      {}", r.server);
+            println!("IP público    {}", opt(r.public.clone()));
+            println!(
+                "Pacotes       {} enviados · {} chegaram ao servidor · {} voltaram",
+                r.sent, r.server_received, r.echoed
+            );
+            println!(
+                "Ida e volta   média {} ms · máx. {} ms",
+                r.rtt_avg_ms.map(|v| br(v, 1)).unwrap_or("—".into()),
+                r.rtt_max_ms.map(|v| br(v, 1)).unwrap_or("—".into())
+            );
+            for (name, d) in [("Envio       ", &r.up), ("Recebimento ", &r.down)] {
+                if let Some(d) = d {
+                    println!(
+                        "{name}  perda {}% · jitter {} ms · MOS {} ({})",
+                        br(d.loss_pct, 2),
+                        br(d.jitter_ms, 1),
+                        br(d.quality.mos, 1),
+                        d.quality.label
+                    );
+                }
+            }
+            println!(
+                "DSCP          enviado {} · no servidor {}\n",
+                r.dscp_sent.map(|d| d.to_string()).unwrap_or("sem marcação".into()),
+                opt(r.dscp_at_server)
+            );
+            for f in &r.findings {
+                finding(f);
+            }
+        }
+        Command::NatServidor { max, servidor } => {
+            let t = probe_target(servidor.as_deref());
+            let r = probe::nat(&t, max, &Cancel::new(), |e| {
+                if !json {
+                    match e {
+                        probe::NatEvent::Waiting { elapsed_s, total_s } => {
+                            eprint!("\raguardando o retorno do servidor… {elapsed_s} de {total_s} s   ")
+                        }
+                        probe::NatEvent::Probe { wait_s, kept } => {
+                            eprintln!(
+                                "\r{wait_s} s de silêncio: {}                    ",
+                                if kept { "mantida" } else { "CAIU" }
+                            )
+                        }
+                    }
+                }
+            });
+            if !json {
+                eprint!("\r                                              \r");
+            }
+            if json {
+                return print_json(&r);
+            }
+            let yn = |v: Option<bool>, y: &str, n: &str| {
+                v.map(|b| if b { y } else { n }.to_string()).unwrap_or("—".into())
+            };
+            println!("Local {} · Público {}", opt(r.local.clone()), opt(r.public.clone()));
+            println!("Porta preservada   {}", yn(r.port_preserved, "sim", "não"));
+            println!("NAT simétrico      {}", yn(r.symmetric, "sim", "não"));
+            println!(
+                "Filtragem          {}\n",
+                yn(
+                    r.open_filtering,
+                    "aberta (aceita outra porta do servidor)",
+                    "restrita à porta de destino"
+                )
+            );
+            for f in &r.findings {
+                finding(f);
+            }
         }
         Command::Alg { pabx: None } => {
             let r = sipalg::detect();
