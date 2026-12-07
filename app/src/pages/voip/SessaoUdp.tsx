@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Play, Square, X } from "lucide-react";
-import { core, voip, duration, errorText, newJob, type Metric, type NatResult, type SessionEvent, type UdpSessionResult } from "../../lib/core";
+import { core, servidor, voip, duration, errorText, newJob, type Level, type Metric, type NatEvent, type NatResult, type NatServerResult, type SessionEvent, type UdpSessionResult } from "../../lib/core";
 import { FindingList, Progress, Section, Tile } from "../../components/ui";
 import { SaveHistory } from "../../components/SaveHistory";
 
@@ -10,8 +10,147 @@ const limits = [
   { s: 300, label: "Até 5 min", total: 795 },
 ];
 
-/** Tipo de NAT e por quanto tempo o roteador mantém a sessão UDP sem tráfego. */
+/** NAT e sessão UDP: com o Servidor Comunic (principal) e, se ele estiver bloqueado, por STUN. */
 export function SessaoUdp() {
+  return (
+    <div className="page">
+      <ComServidor />
+      <PorStun />
+    </div>
+  );
+}
+
+const serverLimits = [
+  { s: 60, label: "Até 1 min" },
+  { s: 120, label: "Até 2 min" },
+  { s: 300, label: "Até 5 min" },
+];
+
+/** O servidor responde depois de N s de silêncio, cada espera num socket próprio e todas em paralelo. */
+function ComServidor() {
+  const [max, setMax] = useState(120);
+  const [job, setJob] = useState<string | null>(null);
+  const [wait, setWait] = useState<Extract<NatEvent, { event: "waiting" }> | null>(null);
+  const [probes, setProbes] = useState<{ wait_s: number; kept: boolean }[]>([]);
+  const [res, setRes] = useState<NatServerResult | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function start() {
+    const id = newJob("nat-servidor");
+    setJob(id);
+    setErr(null);
+    setRes(null);
+    setProbes([]);
+    setWait(null);
+    try {
+      setRes(
+        await servidor.startNat(max, id, (e) => {
+          if (e.event === "waiting") setWait(e);
+          else setProbes((p) => [...p, { wait_s: e.wait_s, kept: e.kept }]);
+        }),
+      );
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setJob(null);
+      setWait(null);
+    }
+  }
+
+  const running = job != null;
+  const list = res?.probes ?? [...probes].sort((a, b) => a.wait_s - b.wait_s);
+  const metrics = (): Metric[] =>
+    res
+      ? [
+          { key: "kept", label: "Sessão mantida", value: res.kept_up_to_s, unit: "s", better: "higher" },
+          { key: "expired", label: "Sessão caiu em", value: res.dropped_at_s, unit: "s", better: "higher" },
+        ]
+      : [];
+  const session: { value: string; level: Level; sub?: string } | null = !res
+    ? null
+    : res.dropped_at_s
+      ? {
+          value: `cai em ≤ ${res.dropped_at_s} s`,
+          level: res.dropped_at_s <= 60 ? "critical" : res.dropped_at_s <= 120 ? "warning" : "ok",
+          sub: res.kept_up_to_s ? `mantida por ${res.kept_up_to_s} s` : undefined,
+        }
+      : res.kept_up_to_s
+        ? { value: `≥ ${res.kept_up_to_s} s`, level: "ok" }
+        : { value: "—", level: "no_data" };
+
+  return (
+    <Section
+      id="v-nat-servidor"
+      title="NAT e sessão UDP com o Servidor Comunic"
+      subtitle="Mede por quanto tempo o roteador mantém a porta UDP aberta sem tráfego: o Servidor Comunic responde depois de 15 s, 30 s, 60 s… de silêncio. Se a porta fechar antes do keep-alive do telefone, as chamadas param de chegar no ramal."
+      actions={
+        <>
+          <div className="segmented" role="radiogroup" aria-label="Espera máxima">
+            {serverLimits.map((l) => (
+              <button key={l.s} type="button" role="radio" aria-checked={max === l.s} disabled={running} className="segmented__opt" onClick={() => setMax(l.s)}>
+                {l.label}
+              </button>
+            ))}
+          </div>
+          {running ? (
+            <button type="button" className="btn" onClick={() => core.cancelJob(job)}>
+              <Square size={14} aria-hidden /> Parar
+            </button>
+          ) : (
+            <button type="button" className="btn btn--primary" onClick={start}>
+              <Play size={15} aria-hidden /> {res ? "Testar de novo" : "Iniciar"}
+            </button>
+          )}
+        </>
+      }
+    >
+      {!running && !res && !err && (
+        <p className="muted">
+          Todas as esperas correm em paralelo: leva cerca de {duration(max + 3)}, e o computador pode ser usado normalmente. Usa as portas UDP 7000 e 7001 do Servidor Comunic.
+        </p>
+      )}
+      {running && (
+        <Progress
+          value={wait ? Math.min(1, wait.elapsed_s / Math.max(1, wait.total_s)) : 0}
+          label={wait ? `Aguardando o retorno do servidor — ${wait.elapsed_s} de ${wait.total_s} s` : "Conectando ao Servidor Comunic…"}
+        />
+      )}
+      {list.length > 0 && (
+        <ol className="probes" aria-label="Esperas testadas">
+          {list.map((p) => (
+            <li key={p.wait_s} className={`probe probe--${p.kept ? "ok" : "crit"}`}>
+              {p.kept ? <Check size={13} aria-hidden /> : <X size={13} aria-hidden />} {duration(p.wait_s)}
+              <span className="sr-only">{p.kept ? "mantida" : "caiu"}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {err && <p className="error">{err}</p>}
+      {res && session && (
+        <>
+          <div className="tiles tiles--4">
+            <Tile label="Sessão UDP" level={session.level} value={session.value} sub={session.sub} />
+            <Tile
+              label="Tipo de NAT"
+              level={res.symmetric == null ? "no_data" : res.symmetric ? "warning" : "ok"}
+              value={res.symmetric == null ? "—" : res.symmetric ? "Simétrico" : "Cone"}
+              sub={res.open_filtering == null ? undefined : res.open_filtering ? "filtragem aberta" : "restrito à porta de destino"}
+            />
+            <Tile label="IP local" mono level={res.local ? "ok" : "no_data"} value={res.local ?? "—"} />
+            <Tile label="IP público" mono level={res.public ? "ok" : "no_data"} value={res.public ?? "—"} sub={res.port_preserved ? "mantém a porta de origem" : res.port_preserved === false ? "troca a porta de origem" : undefined} />
+          </div>
+          <FindingList findings={res.findings} />
+          <div className="toolbar">
+            <SaveHistory kind="udp_session" title="Sessão UDP · Servidor Comunic" metrics={metrics} data={() => res} />
+          </div>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/** Alternativa por STUN, para quando a saída UDP até o Servidor Comunic estiver bloqueada. */
+function PorStun() {
   const [max, setMax] = useState(120);
   const [job, setJob] = useState<string | null>(null);
   const [wait, setWait] = useState<Extract<SessionEvent, { event: "waiting" }> | null>(null);
@@ -55,11 +194,11 @@ export function SessaoUdp() {
       : [];
 
   return (
-    <div className="page">
+    <>
       <Section
         id="v-nat"
-        title="NAT e sessão UDP"
-        subtitle="Mede por quanto tempo o roteador mantém a porta UDP aberta sem tráfego. Se fechar antes do keep-alive do telefone, as chamadas param de chegar no ramal."
+        title="Sessão UDP por STUN (alternativa)"
+        subtitle="Use quando a saída UDP até o Servidor Comunic estiver bloqueada. Menos preciso: roteadores que preservam a porta podem esconder a expiração."
         actions={
           <>
             <div className="segmented" role="radiogroup" aria-label="Espera máxima">
@@ -123,6 +262,6 @@ export function SessaoUdp() {
           </>
         )}
       </Section>
-    </div>
+    </>
   );
 }

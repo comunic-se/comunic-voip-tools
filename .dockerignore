@@ -1,0 +1,11 @@
+# Só o necessário para compilar o comunic-probe (o resto do workspace entra pelos Cargo.toml)
+target/
+**/target/
+.git/
+app/node_modules/
+app/dist/
+logs/
+*.log
+*.pcap
+*.pcapng
+.env

@@ -10,6 +10,7 @@ const kinds: { id: HistoryKind | "todos"; label: string }[] = [
   { id: "stability", label: "Estabilidade" },
   { id: "speed", label: "Velocidade" },
   { id: "sipalg", label: "SIP ALG" },
+  { id: "rtp", label: "Voz (RTP)" },
   { id: "register", label: "Registro" },
   { id: "qualify", label: "Qualify" },
   { id: "udp_session", label: "Sessão UDP" },
@@ -19,8 +20,9 @@ const kindLabel = (k: HistoryKind) => kinds.find((x) => x.id === k)?.label ?? k;
 const fmt = (m: Metric, v: number | null) => {
   if (v == null) return "—";
   if (m.key === "alg") return v ? "Ativo" : "Inativo";
+  if (m.key === "dscp") return v ? "Preservado" : "Removido";
   if (m.unit === "bool") return v ? "Sim" : "Não";
-  const d = m.unit === "%" || m.unit === "Mbps" || m.key === "mos" || (m.unit === "ms" && Math.abs(v) < 10) ? 1 : 0;
+  const d = m.unit === "%" || m.unit === "Mbps" || m.key.startsWith("mos") || (m.unit === "ms" && Math.abs(v) < 10) ? 1 : 0;
   return `${br(v, d)}${m.unit ? (m.unit === "%" ? "%" : ` ${m.unit}`) : ""}`;
 };
 
