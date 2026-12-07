@@ -13,6 +13,7 @@ pub mod mtu;
 pub mod oui;
 pub mod ping;
 pub mod ports;
+pub mod probe;
 pub mod routes;
 pub mod scanner;
 pub mod sip;

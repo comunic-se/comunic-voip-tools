@@ -102,6 +102,8 @@ fn main() {
             commands::voip_register,
             commands::start_qualify,
             commands::start_udp_session,
+            commands::start_rtp_echo,
+            commands::start_nat_server,
             monitor::monitor_status,
             monitor::monitor_config,
             monitor::monitor_save_config,

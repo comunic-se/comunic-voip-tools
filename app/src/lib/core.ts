@@ -510,7 +510,7 @@ export interface HeuristicResult {
   finding: Finding;
 }
 
-export type HistoryKind = "ping" | "mtr" | "stability" | "speed" | "sipalg" | "register" | "qualify" | "udp_session";
+export type HistoryKind = "ping" | "mtr" | "stability" | "speed" | "sipalg" | "rtp" | "register" | "qualify" | "udp_session";
 export interface Metric {
   key: string;
   label: string;
@@ -660,6 +660,62 @@ export interface NatResult {
   port_preserved: boolean | null;
   finding: Finding;
 }
+
+// ---- Servidor Comunic (eco RTP, DSCP e NAT)
+
+export interface EchoProgress {
+  sent: number;
+  total: number;
+}
+export interface EchoDirection {
+  loss_pct: number;
+  jitter_ms: number;
+  quality: VoiceQuality;
+}
+export interface EchoResult {
+  server: string;
+  seconds: number;
+  sent: number;
+  server_received: number;
+  echoed: number;
+  rtt_avg_ms: number | null;
+  rtt_max_ms: number | null;
+  /** Computador → servidor. */
+  up: EchoDirection | null;
+  /** Servidor → computador. */
+  down: EchoDirection | null;
+  reordered_up: number;
+  dscp_sent: number | null;
+  dscp_at_server: number | null;
+  public: string | null;
+  findings: Finding[];
+  finding: Finding;
+}
+
+export type NatEvent =
+  | { event: "waiting"; elapsed_s: number; total_s: number }
+  | { event: "probe"; wait_s: number; kept: boolean };
+
+export interface NatServerResult {
+  server: string;
+  local: string | null;
+  public: string | null;
+  port_preserved: boolean | null;
+  symmetric: boolean | null;
+  open_filtering: boolean | null;
+  probes: { wait_s: number; kept: boolean }[];
+  kept_up_to_s: number | null;
+  dropped_at_s: number | null;
+  findings: Finding[];
+  finding: Finding;
+}
+
+export const servidor = {
+  startRtpEcho: (seconds: number, dscp: boolean, job: string, on: (e: EchoProgress) => void) =>
+    call<EchoResult>("start_rtp_echo", { seconds, dscp, job, onEvent: channel(on) }),
+  startNat: (maxS: number, job: string, on: (e: NatEvent) => void) =>
+    call<NatServerResult>("start_nat_server", { maxS, job, onEvent: channel(on) }),
+};
 
 export const voip = {
   register: (account: SipAccount, expires: number, unregister: boolean) =>

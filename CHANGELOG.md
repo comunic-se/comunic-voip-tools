@@ -9,6 +9,15 @@
 - Números e datas seguem o idioma (3,9 em português · 3.9 em inglês e chinês).
 - Instalação pelo MSI (GPO): o app começa no idioma do Windows (inglês quando não é português nem chinês) e dá para trocar no seletor.
 
+## 1.1.0 — 07/12/2026
+
+### Servidor Comunic: testes de verdade até a internet
+- **Testes → Voz (RTP):** simula uma chamada G.711 até o Servidor Comunic e de volta e mostra perda, jitter e MOS **separados para envio e recebimento**, ida e volta e se a marcação de voz **DSCP EF** sobrevive ao caminho. Salva no histórico "antes × depois".
+- **VoIP → NAT e sessão UDP:** agora com o Servidor Comunic — mede o tempo **real** que o roteador mantém a porta UDP aberta (o servidor responde depois de 15 s, 30 s, 60 s… de silêncio, todas as esperas em paralelo), além de NAT simétrico, filtragem e porta preservada. O teste por STUN continua como alternativa quando a saída para o servidor está bloqueada.
+- **Testes → SIP ALG:** o teste conclusivo usa o espelho do próprio Servidor Comunic (antes, um servidor de terceiros).
+- **CLI:** comandos `rtp` e `nat-servidor`.
+- **Servidor (`comunic-probe`):** Rust, em Docker na VPS da Magalu ao lado do UniFi (`deploy/probe`), imagem de ~2 MB, protegido contra uso como refletor e com limites por IP.
+
 ## 1.0.1 — 09/11/2026
 
 ### Porta SIP em todo lugar

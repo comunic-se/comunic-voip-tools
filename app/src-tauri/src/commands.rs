@@ -3,8 +3,8 @@
 
 use comunic_core::history;
 use comunic_core::net::{
-    adapters, cgnat, connections, dns, health, internet, mtr, mtu, ping, ports, resolve_v4, routes, scanner,
-    sipalg, speed, stability, status, stun, wifi,
+    adapters, cgnat, connections, dns, health, internet, mtr, mtu, ping, ports, probe, resolve_v4, routes,
+    scanner, sipalg, speed, stability, status, stun, wifi,
 };
 use comunic_core::quality::{estimate, Codec, Measurement, VoiceQuality};
 use comunic_core::verdict::Finding;
@@ -435,6 +435,49 @@ pub async fn start_udp_session(
     let mine = cancel.clone();
     let r = blocking(move || {
         stun::udp_session_test(max_s, &cancel, |e| {
+            let _ = on_event.send(e);
+        })
+    })
+    .await;
+    jobs.finish(&job, &mine);
+    r
+}
+
+/// Voz simulada até o Servidor Comunic e de volta (perda, jitter e MOS por sentido, DSCP).
+#[tauri::command]
+pub async fn start_rtp_echo(
+    seconds: u64,
+    dscp: bool,
+    job: String,
+    on_event: Channel<probe::EchoProgress>,
+    jobs: State<'_, Jobs>,
+) -> Result<probe::EchoResult, String> {
+    let target = probe::target(None)?;
+    let cancel = jobs.start(&job);
+    let mine = cancel.clone();
+    let r = blocking(move || {
+        probe::rtp_echo(&target, seconds, dscp, &cancel, |sent, total| {
+            let _ = on_event.send(probe::EchoProgress { sent, total });
+        })
+    })
+    .await;
+    jobs.finish(&job, &mine);
+    r
+}
+
+/// NAT com o Servidor Comunic: tipo, porta preservada, filtragem e expiração real da sessão UDP.
+#[tauri::command]
+pub async fn start_nat_server(
+    max_s: u16,
+    job: String,
+    on_event: Channel<probe::NatEvent>,
+    jobs: State<'_, Jobs>,
+) -> Result<probe::NatResult, String> {
+    let target = probe::target(None)?;
+    let cancel = jobs.start(&job);
+    let mine = cancel.clone();
+    let r = blocking(move || {
+        probe::nat(&target, max_s, &cancel, |e| {
             let _ = on_event.send(e);
         })
     })
