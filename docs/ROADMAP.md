@@ -74,13 +74,13 @@ Substitui as 9 ferramentas usadas hoje e acrescenta o veredito em português cla
 | Ping e MTR | Gráfico ao vivo, perda, jitter, MOS; jitter por salto e interpretação | 1.0 |
 | SIP | OPTIONS, REGISTER com digest, DNS SRV/NAPTR, certificado TLS da 5061 | 1.0 |
 | SIP ALG | Conclusivo (servidor Comunic) e heurístico | 1.0 |
-| NAT | Tipo de NAT, preservação de porta, expiração da sessão UDP | 1.0 |
+| NAT | Tipo de NAT, preservação de porta, expiração da sessão UDP (real, com o Servidor Comunic desde a 1.1) | 1.0 |
 | Portas e conexões | TCP/UDP/TLS, faixas, conexões por processo | 1.0 |
 | Velocidade | Download, upload, latência sob carga, chamadas suportadas | 1.0 |
 | Yeastar | P-Series pela API: troncos, ramais e alertas ao vivo (substitui o menu Sessões) | 1.0 |
 | Relatórios | HTML/PDF dos testes e do Monitor | 1.x |
-| Teste RTP | Voz simulada ida e volta: perda, jitter, ordem, MOS por sentido | 1.1 |
-| DSCP/QoS | Marcação EF (46) chega ao servidor? | 1.1 |
+| Teste RTP | Voz simulada ida e volta: perda, jitter, ordem, MOS por sentido | 1.1 ✓ |
+| DSCP/QoS | Marcação EF (46) chega ao servidor? | 1.1 ✓ |
 | Captura e análise | Diagrama de chamada, qualidade por fluxo RTP, ouvir G.711 | 1.1 |
 | Chamada de teste | INVITE real com análise do áudio | 1.2 |
 | Módulo Yeastar | Perfis P-Series/S-Series, checklist, API | 2.0 |

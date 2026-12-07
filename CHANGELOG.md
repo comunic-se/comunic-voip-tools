@@ -1,11 +1,13 @@
 # Novidades
 
-## Em desenvolvimento
+## 1.1.0 — 07/12/2026
 
-### Servidor de testes da Comunic (`comunic-probe`)
-- Novo servidor (Rust, Docker) com eco RTP, espelho SIP ALG, DSCP e teste de expiração de NAT, pronto para a VPS da Magalu ao lado do UniFi (`deploy/probe`).
-- **CLI:** `rtp` (voz simulada até o servidor e de volta: perda, jitter e MOS de envio e de recebimento, e se o DSCP EF chega) e `nat-servidor` (porta preservada, NAT simétrico, filtragem e quanto tempo o roteador mantém a sessão UDP).
-- **SIP ALG** passa a usar o espelho do Servidor Comunic (antes, um servidor de terceiros). As telas de RTP/DSCP/NAT no app entram em seguida.
+### Servidor Comunic: testes de verdade até a internet
+- **Testes → Voz (RTP):** simula uma chamada G.711 até o Servidor Comunic e de volta e mostra perda, jitter e MOS **separados para envio e recebimento**, ida e volta e se a marcação de voz **DSCP EF** sobrevive ao caminho. Salva no histórico "antes × depois".
+- **VoIP → NAT e sessão UDP:** agora com o Servidor Comunic — mede o tempo **real** que o roteador mantém a porta UDP aberta (o servidor responde depois de 15 s, 30 s, 60 s… de silêncio, todas as esperas em paralelo), além de NAT simétrico, filtragem e porta preservada. O teste por STUN continua como alternativa quando a saída para o servidor está bloqueada.
+- **Testes → SIP ALG:** o teste conclusivo usa o espelho do próprio Servidor Comunic (antes, um servidor de terceiros).
+- **CLI:** comandos `rtp` e `nat-servidor`.
+- **Servidor (`comunic-probe`):** Rust, em Docker na VPS da Magalu ao lado do UniFi (`deploy/probe`), imagem de ~2 MB, protegido contra uso como refletor e com limites por IP.
 
 ## 1.0.1 — 09/11/2026
 

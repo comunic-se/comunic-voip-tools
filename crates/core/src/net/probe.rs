@@ -114,6 +114,13 @@ fn unreachable(t: &Target, port: u16) -> Finding {
 
 // ---------------------------------------------------------------- eco RTP
 
+/// Andamento do eco RTP.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct EchoProgress {
+    pub sent: u32,
+    pub total: u32,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Direction {
     pub loss_pct: f64,
@@ -457,6 +464,9 @@ pub struct NatResult {
     pub finding: Finding,
 }
 
+/// Andamento do teste de NAT.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case", tag = "event")]
 pub enum NatEvent {
     Waiting { elapsed_s: u64, total_s: u64 },
     Probe { wait_s: u16, kept: bool },
