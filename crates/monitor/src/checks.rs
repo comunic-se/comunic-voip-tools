@@ -1,5 +1,6 @@
 //! Uma verificação de cada tipo, com o resultado já classificado (OK / atenção / crítico).
 
+use comunic_core::{tr, trf};
 use serde::Serialize;
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
@@ -57,8 +58,10 @@ fn moved_hint(server: &str, tr: transport::Transport, mem: &mut Memory) -> Strin
             None
         } else {
             found.iter().find(|f| f.transport == tr).or(found.first()).map(|f| {
-                format!(
+                trf!(
                     " — mas o PABX respondeu SIP em {}/{}: a porta pode ter mudado",
+                    " — but the PBX answered SIP on {}/{}: the port may have changed",
+                    " —— 但 PBX 在 {}/{} 响应了 SIP：端口可能已更改",
                     f.port,
                     f.transport.name()
                 )
@@ -72,7 +75,13 @@ fn moved_hint(server: &str, tr: transport::Transport, mem: &mut Memory) -> Strin
 const ROUTE_ROUNDS: u64 = 10;
 
 fn route(host: &str, th: &Thresholds, mem: &mut Memory) -> Outcome {
-    let Some(ip) = resolve_v4(host.trim()) else { return down("endereço não resolve (DNS)") };
+    let Some(ip) = resolve_v4(host.trim()) else {
+        return down(tr!(
+            "endereço não resolve (DNS)",
+            "address doesn't resolve (DNS)",
+            "地址无法解析（DNS）"
+        ));
+    };
     let cancel = Cancel::new();
     let mut last: Option<mtr::MtrSnapshot> = None;
     mtr::run(ip, 30, Duration::from_millis(500), &cancel, |s| {
@@ -81,7 +90,7 @@ fn route(host: &str, th: &Thresholds, mem: &mut Memory) -> Outcome {
         }
         last = Some(s.clone());
     });
-    let Some(s) = last else { return down("rota não medida") };
+    let Some(s) = last else { return down(tr!("rota não medida", "route not measured", "未测量路由")) };
     let hops: Vec<serde_json::Value> = s
         .hops
         .iter()
@@ -110,7 +119,12 @@ fn route(host: &str, th: &Thresholds, mem: &mut Memory) -> Outcome {
         mem.last_path = Some(path);
     }
     let Some(dest) = s.hops.last().filter(|_| s.reached) else {
-        let mut o = down(format!("destino não respondeu ({} saltos)", s.hops.len()));
+        let mut o = down(trf!(
+            "destino não respondeu ({} saltos)",
+            "target did not answer ({} hops)",
+            "目标无响应（{} 跳）",
+            s.hops.len()
+        ));
         o.extra = extra;
         return o;
     };
@@ -146,13 +160,13 @@ fn lv(ms: Option<f64>, loss: Option<f64>, t: &Thresholds) -> (Level, String) {
     let l = loss.unwrap_or(0.0);
     let m = ms.unwrap_or(0.0);
     if l >= t.crit_loss {
-        (Level::Critical, format!("perda de {}%", br(l, 1)))
+        (Level::Critical, trf!("perda de {}%", "{}% loss", "丢包 {}%", br(l, 1)))
     } else if m >= t.crit_ms {
-        (Level::Critical, format!("latência de {} ms", br(m, 0)))
+        (Level::Critical, trf!("latência de {} ms", "{} ms latency", "延迟 {} ms", br(m, 0)))
     } else if l >= t.warn_loss {
-        (Level::Warning, format!("perda de {}%", br(l, 1)))
+        (Level::Warning, trf!("perda de {}%", "{}% loss", "丢包 {}%", br(l, 1)))
     } else if m >= t.warn_ms {
-        (Level::Warning, format!("latência de {} ms", br(m, 0)))
+        (Level::Warning, trf!("latência de {} ms", "{} ms latency", "延迟 {} ms", br(m, 0)))
     } else {
         (Level::Ok, String::new())
     }
@@ -168,25 +182,32 @@ fn cert_level(days: Option<i64>, trusted: bool, alerts: &Alerts, o: &mut Outcome
         o.extra["cert_days"] = d.into();
         if d < 0 {
             o.level = Level::Critical;
-            o.reason = "certificado vencido".into();
+            o.reason = tr!("certificado vencido", "certificate expired", "证书已过期").into();
         } else if d < alerts.cert_warn_days as i64 && o.level == Level::Ok {
             o.level = Level::Warning;
-            o.reason = format!("certificado vence em {d} dias");
+            o.reason =
+                trf!("certificado vence em {d} dias", "certificate expires in {d} days", "证书 {d} 天后过期");
         }
     }
     if !trusted && o.level == Level::Ok {
         o.level = Level::Warning;
-        o.reason = "certificado não confiável".into();
+        o.reason = tr!("certificado não confiável", "untrusted certificate", "证书不受信任").into();
     }
 }
 
 pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory) -> Outcome {
     match spec {
         CheckSpec::Ping { host } => {
-            let Some(ip) = resolve_v4(host.trim()) else { return down("endereço não resolve (DNS)") };
+            let Some(ip) = resolve_v4(host.trim()) else {
+                return down(tr!(
+                    "endereço não resolve (DNS)",
+                    "address doesn't resolve (DNS)",
+                    "地址无法解析（DNS）"
+                ));
+            };
             let s = ping::sample(ip, 5, Duration::from_millis(200));
             if s.received == 0 {
-                return down("sem resposta ao ping");
+                return down(tr!("sem resposta ao ping", "no answer to ping", "ping 无响应"));
             }
             let (level, reason) = lv(s.avg_ms(), Some(s.loss_pct()), th);
             Outcome {
@@ -228,9 +249,12 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
                     }
                     o
                 }
-                Err(e) if e == "sem resposta" => {
-                    down(format!("o PABX não respondeu SIP (OPTIONS){}", moved_hint(server, *tr, mem)))
-                }
+                Err(e) if e == tr!("sem resposta", "no answer", "无响应") => down(trf!(
+                    "o PABX não respondeu SIP (OPTIONS){}",
+                    "the PBX did not answer SIP (OPTIONS){}",
+                    "PBX 未响应 SIP（OPTIONS）{}",
+                    moved_hint(server, *tr, mem)
+                )),
                 Err(e) => down(format!("SIP: {e}")),
             }
         }
@@ -258,18 +282,32 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
                 }
             } else {
                 let f = r.findings.first();
-                let why = f.map_or("não registrou".into(), |f| f.title.to_lowercase());
+                let why = f.map_or(tr!("não registrou", "didn't register", "未注册").into(), |f| {
+                    f.title.to_lowercase()
+                });
                 // nenhuma resposta SIP: pode ser porta mudada no PABX
                 let hint = if r.status.is_none() { moved_hint(server, *tr, mem) } else { String::new() };
                 down(format!("{why}{hint}"))
             }
         }
         CheckSpec::Tcp { host, port, tls } => {
-            let Some(ip) = resolve_v4(host.trim()) else { return down("endereço não resolve (DNS)") };
+            let Some(ip) = resolve_v4(host.trim()) else {
+                return down(tr!(
+                    "endereço não resolve (DNS)",
+                    "address doesn't resolve (DNS)",
+                    "地址无法解析（DNS）"
+                ));
+            };
             let proto = if *tls { ports::Proto::Tls } else { ports::Proto::Tcp };
             let r = ports::check(host.trim(), IpAddr::V4(ip), *port, proto, Duration::from_secs(4));
             if r.state != ports::PortState::Open {
-                return down(format!("porta {} {}", port, r.state_label.to_lowercase()));
+                return down(trf!(
+                    "porta {} {}",
+                    "port {} {}",
+                    "端口 {} {}",
+                    port,
+                    r.state_label.to_lowercase()
+                ));
             }
             let (level, reason) = lv(r.rtt_ms, None, th);
             let mut o = Outcome {
@@ -316,8 +354,16 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
                         ..Default::default()
                     }
                 }
-                Err(e) if e.is_timeout() => return down("sem resposta em 10 s"),
-                Err(e) if e.is_connect() => return down("não conectou (porta fechada, DNS ou firewall)"),
+                Err(e) if e.is_timeout() => {
+                    return down(tr!("sem resposta em 10 s", "no answer in 10 s", "10 秒内无响应"))
+                }
+                Err(e) if e.is_connect() => {
+                    return down(tr!(
+                        "não conectou (porta fechada, DNS ou firewall)",
+                        "didn't connect (port closed, DNS or firewall)",
+                        "未连接（端口关闭、DNS 或防火墙）"
+                    ))
+                }
                 Err(e) => return down(e.to_string()),
             };
             // certificado
@@ -340,12 +386,16 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
         CheckSpec::Route { host } => route(host, th, mem),
         CheckSpec::Internet { speed_every_min } => {
             let Some(ip) = stun::public_ip().map(|i| i.to_string()) else {
-                return down("sem IP público (STUN não respondeu)");
+                return down(tr!(
+                    "sem IP público (STUN não respondeu)",
+                    "no public IP (STUN did not answer)",
+                    "无公网 IP（STUN 无响应）"
+                ));
             };
             let mut o = Outcome {
                 ok: true,
                 level: Level::Ok,
-                detail: format!("IP público {ip}"),
+                detail: trf!("IP público {ip}", "Public IP {ip}", "公网 IP {ip}"),
                 ..Default::default()
             };
             o.extra = serde_json::json!({ "public_ip": ip });
@@ -370,7 +420,8 @@ pub fn run(spec: &CheckSpec, th: &Thresholds, alerts: &Alerts, mem: &mut Memory)
                     o.extra["bufferbloat"] = b.grade.into();
                     if b.increase_ms >= 200.0 {
                         o.level = Level::Warning;
-                        o.reason = format!("bufferbloat nota {}", b.grade);
+                        o.reason =
+                            trf!("bufferbloat nota {}", "bufferbloat grade {}", "缓冲膨胀评分 {}", b.grade);
                     }
                 }
                 if let (Some(d), Some(u)) = (s.download_mbps, s.upload_mbps) {

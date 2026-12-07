@@ -10,6 +10,7 @@ use comunic_core::quality::{estimate, Codec, Measurement, VoiceQuality};
 use comunic_core::verdict::Finding;
 use comunic_core::voip::{self, qualify, register};
 use comunic_core::Cancel;
+use comunic_core::{tr, trf};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
@@ -145,7 +146,9 @@ pub async fn start_scan(
 }
 
 fn target(t: &str) -> Result<Ipv4Addr, String> {
-    resolve_v4(t).ok_or_else(|| format!("Não foi possível resolver \"{t}\"."))
+    resolve_v4(t).ok_or_else(|| {
+        trf!("Não foi possível resolver \"{t}\".", "Could not resolve \"{t}\".", "无法解析“{t}”。")
+    })
 }
 
 #[tauri::command]
@@ -203,7 +206,7 @@ pub fn cancel_job(job: String, jobs: State<'_, Jobs>) {
 #[tauri::command]
 pub fn open_web(url: String, app: tauri::AppHandle) -> Result<(), String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err("endereço inválido".into());
+        return Err(tr!("endereço inválido", "invalid address", "地址无效").into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
@@ -249,7 +252,9 @@ pub async fn list_connections() -> Result<Vec<connections::Connection>, String> 
 #[tauri::command]
 pub async fn dns_sip(domain: String, server: Option<String>) -> Result<dns::SipDns, String> {
     let server = match server.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(s) => Some(s.parse().map_err(|_| format!("Servidor DNS inválido: \"{s}\"."))?),
+        Some(s) => Some(s.parse().map_err(|_| {
+            trf!("Servidor DNS inválido: \"{s}\".", "Invalid DNS server: \"{s}\".", "DNS 服务器无效：“{s}”。")
+        })?),
         None => None,
     };
     blocking(move || dns::sip_lookup(&domain, server)).await?
@@ -316,7 +321,12 @@ pub async fn start_stability(
     jobs: State<'_, Jobs>,
 ) -> Result<stability::StabilityReport, String> {
     if targets.is_empty() {
-        return Err("Informe ao menos um destino.".into());
+        return Err(tr!(
+            "Informe ao menos um destino.",
+            "Enter at least one target.",
+            "请至少填写一个目标。"
+        )
+        .into());
     }
     let cancel = jobs.start(&job);
     let mine = cancel.clone();
@@ -394,7 +404,12 @@ pub async fn start_qualify(
     jobs: State<'_, Jobs>,
 ) -> Result<(), String> {
     if targets.is_empty() {
-        return Err("Informe ao menos um servidor.".into());
+        return Err(tr!(
+            "Informe ao menos um servidor.",
+            "Enter at least one server.",
+            "请至少填写一个服务器。"
+        )
+        .into());
     }
     let cancel = jobs.start(&job);
     let mine = cancel.clone();

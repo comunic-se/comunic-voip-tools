@@ -1,5 +1,6 @@
 //! Acesso à internet: DNS, conexão TCP e HTTP (detecta portal cativo / proxy).
 
+use crate::tr;
 use serde::Serialize;
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
@@ -27,20 +28,56 @@ pub fn check() -> InternetStatus {
     let http_ok = dns_ok && captive_free();
     let online = tcp_ok || http_ok;
     let finding = if online && dns_ok && http_ok {
-        Finding::new(Level::Ok, "Com acesso à internet", "DNS, conexão e HTTP funcionando.")
+        Finding::new(
+            Level::Ok,
+            tr!("Com acesso à internet", "Internet access", "可访问互联网"),
+            tr!(
+                "DNS, conexão e HTTP funcionando.",
+                "DNS, connection and HTTP working.",
+                "DNS、连接和 HTTP 均正常。"
+            ),
+        )
     } else if online && !dns_ok {
-        Finding::new(Level::Critical, "Internet sem DNS", "Conecta por IP, mas os nomes não resolvem.")
-            .with_action("Confira o DNS do adaptador/roteador; teste 1.1.1.1 ou 8.8.8.8.")
+        Finding::new(
+            Level::Critical,
+            tr!("Internet sem DNS", "Internet without DNS", "互联网无 DNS"),
+            tr!(
+                "Conecta por IP, mas os nomes não resolvem.",
+                "Connects by IP, but names don't resolve.",
+                "可通过 IP 连接，但名称无法解析。"
+            ),
+        )
+        .with_action(tr!(
+            "Confira o DNS do adaptador/roteador; teste 1.1.1.1 ou 8.8.8.8.",
+            "Check the adapter/router DNS; try 1.1.1.1 or 8.8.8.8.",
+            "检查网卡/路由器的 DNS；试试 1.1.1.1 或 8.8.8.8。"
+        ))
     } else if online && !http_ok {
         Finding::new(
             Level::Warning,
-            "Internet com bloqueio",
-            "Conecta, mas o teste HTTP foi interceptado (portal cativo ou proxy).",
+            tr!("Internet com bloqueio", "Internet with blocking", "互联网受阻"),
+            tr!(
+                "Conecta, mas o teste HTTP foi interceptado (portal cativo ou proxy).",
+                "Connects, but the HTTP test was intercepted (captive portal or proxy).",
+                "能连接，但 HTTP 测试被拦截（强制门户或代理）。"
+            ),
         )
-        .with_action("Verifique proxy, firewall com inspeção ou login de rede de visitantes.")
+        .with_action(tr!(
+            "Verifique proxy, firewall com inspeção ou login de rede de visitantes.",
+            "Check the proxy, a firewall with inspection or a guest network login.",
+            "请检查代理、带检测功能的防火墙或访客网络登录。"
+        ))
     } else {
-        Finding::new(Level::Critical, "Sem acesso à internet", "Nenhum servidor externo respondeu.")
-            .with_action("Verifique cabo/Wi-Fi, o gateway e o link da operadora.")
+        Finding::new(
+            Level::Critical,
+            tr!("Sem acesso à internet", "No internet access", "无法访问互联网"),
+            tr!("Nenhum servidor externo respondeu.", "No external server answered.", "没有外部服务器响应。"),
+        )
+        .with_action(tr!(
+            "Verifique cabo/Wi-Fi, o gateway e o link da operadora.",
+            "Check cable/Wi-Fi, the gateway and the ISP link.",
+            "请检查网线/Wi-Fi、网关和运营商链路。"
+        ))
     };
     InternetStatus { online, dns_ok, dns_ms, tcp_ok, http_ok, finding }
 }

@@ -4,6 +4,7 @@
 //! * Linux: socket ICMP "datagram" sem privilégio (`net.ipv4.ping_group_range`); se o sistema
 //!   não permitir, socket RAW (root ou `cap_net_raw`, que o serviço instalado terá).
 
+use crate::tr;
 use serde::Serialize;
 use std::net::Ipv4Addr;
 use std::time::Duration;
@@ -173,7 +174,14 @@ mod imp {
         unsafe {
             let h = IcmpCreateFile();
             if h == INVALID_HANDLE || h == 0 {
-                return Echo::Error { message: "não foi possível abrir o ICMP do Windows".into() };
+                return Echo::Error {
+                    message: tr!(
+                        "não foi possível abrir o ICMP do Windows",
+                        "could not open Windows ICMP",
+                        "无法打开 Windows ICMP"
+                    )
+                    .into(),
+                };
             }
             let t0 = Instant::now();
             let n = IcmpSendEcho(
@@ -244,7 +252,12 @@ mod imp {
                 return Ok(Sock { fd, raw: true });
             }
         }
-        Err("sem permissão para ICMP: libere net.ipv4.ping_group_range ou rode pelo serviço".into())
+        Err(tr!(
+            "sem permissão para ICMP: libere net.ipv4.ping_group_range ou rode pelo serviço",
+            "no permission for ICMP: allow net.ipv4.ping_group_range or run through the service",
+            "没有 ICMP 权限：请放开 net.ipv4.ping_group_range 或通过服务运行"
+        )
+        .into())
     }
 
     fn setopt(fd: i32, level: i32, name: i32, val: i32) {

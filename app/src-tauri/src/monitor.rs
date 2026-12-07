@@ -1,6 +1,7 @@
 //! Ligação do app com o Monitor: o monitor roda dentro do app e continua na bandeja do sistema
 //! quando a janela é fechada. Cada evento vira notificação e atualiza o ícone da bandeja.
 
+use comunic_core::{tr, trf};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -86,9 +87,21 @@ pub fn summary(app: &AppHandle) -> Option<(Level, String)> {
     let n = on.len();
     let text = match (crit, warn) {
         (0, 0) => format!("Monitor: {n} {} OK", if n == 1 { "item" } else { "itens" }),
-        (c, 0) => format!("Monitor: {c} crítico(s) de {n}"),
-        (0, w) => format!("Monitor: {w} em atenção de {n}"),
-        (c, w) => format!("Monitor: {c} crítico(s), {w} em atenção"),
+        (c, 0) => trf!(
+            "Monitor: {c} crítico(s) de {n}",
+            "Monitor: {c} critical of {n}",
+            "监控：{n} 项中有 {c} 项严重"
+        ),
+        (0, w) => trf!(
+            "Monitor: {w} em atenção de {n}",
+            "Monitor: {w} in warning of {n}",
+            "监控：{n} 项中有 {w} 项注意"
+        ),
+        (c, w) => trf!(
+            "Monitor: {c} crítico(s), {w} em atenção",
+            "Monitor: {c} critical, {w} in warning",
+            "监控：{c} 项严重，{w} 项注意"
+        ),
     };
     Some((worst, text))
 }
@@ -160,7 +173,8 @@ pub async fn monitor_check_now(app: AppHandle, target: String) -> Result<(), Str
 fn test_event(title: &str) -> (comunic_monitor::alerts::Subject, Event) {
     let t = comunic_monitor::config::Target {
         id: "teste".into(),
-        name: "Teste do Comunic - Voip Tools".into(),
+        name: tr!("Teste do Comunic - Voip Tools", "Comunic - Voip Tools test", "Comunic - Voip Tools 测试")
+            .into(),
         group: String::new(),
         enabled: true,
         interval_s: 0,
@@ -174,7 +188,12 @@ fn test_event(title: &str) -> (comunic_monitor::alerts::Subject, Event) {
         level: Level::Ok,
         kind: "test".into(),
         title: title.into(),
-        detail: "Mensagem de teste do Monitor. Se chegou, os alertas estão funcionando.".into(),
+        detail: tr!(
+            "Mensagem de teste do Monitor. Se chegou, os alertas estão funcionando.",
+            "Monitor test message. If it arrived, alerts are working.",
+            "监控测试消息。如果收到了，说明告警功能正常。"
+        )
+        .into(),
     };
     ((&t).into(), e)
 }
@@ -191,9 +210,14 @@ pub async fn monitor_webhook_test(app: AppHandle) -> Result<TestResult, String> 
         let m = get(&app)?;
         let cfg = m.config();
         if cfg.alerts.webhook_url.is_empty() {
-            return Err("Informe a URL do webhook e salve antes de testar.".into());
+            return Err(tr!(
+                "Informe a URL do webhook e salve antes de testar.",
+                "Enter the webhook URL and save before testing.",
+                "请填写 Webhook URL 并保存后再测试。"
+            )
+            .into());
         }
-        let (t, e) = test_event("Webhook funcionando");
+        let (t, e) = test_event(tr!("Webhook funcionando", "Webhook working", "Webhook 正常"));
         let code = comunic_monitor::alerts::post(&cfg.alerts.webhook_url, &m.payload(&t, &e))?;
         Ok(TestResult { ok: true, code: Some(code) })
     })
@@ -207,12 +231,18 @@ pub async fn monitor_email_test(app: AppHandle, report: Option<bool>) -> Result<
         let m = get(&app)?;
         let cfg = m.config();
         if !cfg.alerts.email.enabled {
-            return Err("Ative o e-mail e salve antes de testar.".into());
+            return Err(tr!(
+                "Ative o e-mail e salve antes de testar.",
+                "Enable email and save before testing.",
+                "请启用邮件并保存后再测试。"
+            )
+            .into());
         }
         let (s, txt, html) = if report.unwrap_or(false) {
             m.report()
         } else {
-            let (t, e) = test_event("E-mail de alerta funcionando");
+            let (t, e) =
+                test_event(tr!("E-mail de alerta funcionando", "Alert email working", "告警邮件正常"));
             comunic_monitor::alerts::events_email(&m.host, &[(t, e)], cfg.alerts.email.tz_offset_min)
         };
         comunic_monitor::alerts::send_email(&cfg.alerts.email, &s, &txt, &html)?;
@@ -225,8 +255,12 @@ pub async fn monitor_email_test(app: AppHandle, report: Option<bool>) -> Result<
 pub fn monitor_test_notification(app: AppHandle) -> Result<(), String> {
     app.notification()
         .builder()
-        .title("Notificações do Monitor funcionando")
-        .body("Quedas e alertas vão aparecer assim, mesmo com a janela fechada.")
+        .title(tr!("Notificações do Monitor funcionando", "Monitor notifications working", "监控通知正常"))
+        .body(tr!(
+            "Quedas e alertas vão aparecer assim, mesmo com a janela fechada.",
+            "Outages and alerts will show up like this, even with the window closed.",
+            "即使窗口关闭，中断和告警也会这样显示。"
+        ))
         .show()
         .map_err(|e| e.to_string())
 }
@@ -244,6 +278,12 @@ pub struct AppPrefs {
     /// Já avisou que o app continua na bandeja.
     #[serde(default)]
     pub tray_hint_shown: bool,
+    /// Idioma escolhido (`pt-BR`, `en`, `zh-CN`); vazio = ainda não escolhido (ver `lang.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// Data do `idioma.txt` do instalador já aplicado (uma reinstalação traz um novo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer_stamp: Option<u64>,
 }
 
 fn yes() -> bool {
@@ -252,7 +292,13 @@ fn yes() -> bool {
 
 impl Default for AppPrefs {
     fn default() -> Self {
-        Self { close_to_tray: true, autostart: false, tray_hint_shown: false }
+        Self {
+            close_to_tray: true,
+            autostart: false,
+            tray_hint_shown: false,
+            language: None,
+            installer_stamp: None,
+        }
     }
 }
 
@@ -287,7 +333,13 @@ pub fn app_set_prefs(app: AppHandle, close_to_tray: bool, autostart: bool) -> Re
     p.close_to_tray = close_to_tray;
     let al = app.autolaunch();
     let r = if autostart { al.enable() } else { al.disable() };
-    r.map_err(|e| format!("não foi possível configurar o início automático: {e}"))?;
+    r.map_err(|e| {
+        trf!(
+            "não foi possível configurar o início automático: {e}",
+            "could not set up autostart: {e}",
+            "无法设置开机启动：{e}"
+        )
+    })?;
     p.autostart = autostart;
     save_prefs(&app, &p)?;
     Ok(p)

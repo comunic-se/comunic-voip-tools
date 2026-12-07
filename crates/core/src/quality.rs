@@ -4,6 +4,7 @@
 //! * o atraso usa a fórmula do E-model (Id), não uma aproximação por trechos;
 //! * a degradação por perda depende do codec (Ie e Bpl da ITU-T G.113).
 
+use crate::{tr, trf};
 use serde::{Deserialize, Serialize};
 
 use crate::verdict::{Finding, Level};
@@ -162,35 +163,56 @@ pub fn estimate(m: Measurement, codec: Codec) -> VoiceQuality {
 /// Faixas de MOS usadas em toda a interface (iguais à 2.0).
 pub fn mos_label(mos: f64) -> &'static str {
     match mos {
-        m if m >= 4.3 => "Excelente",
-        m if m >= 4.0 => "Boa",
-        m if m >= 3.6 => "Aceitável",
-        m if m >= 3.1 => "Ruim",
-        _ => "Péssima",
+        m if m >= 4.3 => tr!("Excelente", "Excellent", "优秀"),
+        m if m >= 4.0 => tr!("Boa", "Good", "良好"),
+        m if m >= 3.6 => tr!("Aceitável", "Fair", "一般"),
+        m if m >= 3.1 => tr!("Ruim", "Poor", "差"),
+        _ => tr!("Péssima", "Bad", "很差"),
     }
 }
 
 fn finding(mos: f64, codec: Codec) -> Finding {
     let mos_txt = format!("{mos:.1}").replace('.', ",");
-    let title = format!("Qualidade de voz {} (MOS {mos_txt})", mos_label(mos).to_lowercase());
+    let title = trf!(
+        "Qualidade de voz {} (MOS {mos_txt})",
+        "Voice quality {} (MOS {mos_txt})",
+        "语音质量{}（MOS {mos_txt}）",
+        mos_label(mos).to_lowercase()
+    );
     let c = codec.label();
     if mos >= 4.0 {
-        Finding::new(Level::Ok, title, format!("Chamadas em {c} devem soar limpas."))
+        Finding::new(
+            Level::Ok,
+            title,
+            trf!(
+                "Chamadas em {c} devem soar limpas.",
+                "Calls on {c} should sound clean.",
+                "使用 {c} 的通话应清晰无杂音。"
+            ),
+        )
     } else if mos >= 3.6 {
         Finding::new(
             Level::Warning,
             title,
-            format!("Chamadas em {c} funcionam, mas podem ter cortes curtos ou atraso perceptível."),
+            trf!(
+                "Chamadas em {c} funcionam, mas podem ter cortes curtos ou atraso perceptível.",
+                "Calls on {c} work, but may have short dropouts or noticeable delay.",
+                "使用 {c} 的通话可用，但可能有短暂断续或明显延迟。"
+            ),
         )
-        .with_action("Verifique jitter e perda no MTR e se há tráfego concorrente no link.")
+        .with_action(tr!(
+            "Verifique jitter e perda no MTR e se há tráfego concorrente no link.",
+            "Check jitter and loss in the MTR and whether there is competing traffic on the link.",
+            "在 MTR 中检查抖动和丢包，并确认链路上是否有其他流量竞争。"
+        ))
     } else {
         Finding::new(
             Level::Critical,
             title,
-            format!("Chamadas em {c} terão cortes, robotização ou atraso que atrapalha a conversa."),
+            trf!("Chamadas em {c} terão cortes, robotização ou atraso que atrapalha a conversa.", "Calls on {c} will have dropouts, robotic voice or delay that gets in the way of the conversation.", "使用 {c} 的通话会出现断续、机械音或影响交谈的延迟。"),
         )
         .with_action(
-            "Rode o MTR para achar onde está a perda ou o atraso e priorize a voz (QoS) no roteador.",
+            tr!("Rode o MTR para achar onde está a perda ou o atraso e priorize a voz (QoS) no roteador.", "Run the MTR to find where the loss or delay is and prioritize voice (QoS) on the router.", "运行 MTR 找出丢包或延迟出现的位置，并在路由器上为语音设置优先级（QoS）。"),
         )
     }
 }

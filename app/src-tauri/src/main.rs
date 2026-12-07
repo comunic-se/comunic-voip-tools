@@ -3,10 +3,12 @@
 
 mod applog;
 mod commands;
+mod lang;
 mod monitor;
 mod phone;
 mod tray;
 
+use comunic_core::tr;
 use tauri::{Manager, WindowEvent};
 
 fn main() {
@@ -25,6 +27,8 @@ fn main() {
         .manage(monitor::MonitorState::default())
         .manage(phone::PhoneState::default())
         .setup(move |app| {
+            // Idioma antes de tudo: bandeja, monitor e discador já nascem no idioma escolhido.
+            lang::boot(app.handle());
             // Sem bandeja (alguns Linux sem AppIndicator): o app funciona normalmente, só não fica na bandeja.
             if let Err(e) = tray::setup(app.handle()) {
                 eprintln!("bandeja indisponível: {e}");
@@ -51,14 +55,16 @@ fn main() {
                         let _ = app
                             .notification()
                             .builder()
-                            .title("O Comunic - Voip Tools continua na bandeja")
-                            .body("O Monitor segue vigiando. Para sair de vez, use o ícone perto do relógio → Sair.")
+                            .title(tr!("O Comunic - Voip Tools continua na bandeja", "Comunic - Voip Tools is still running in the tray", "Comunic - Voip Tools 仍在托盘中运行"))
+                            .body(tr!("O Monitor segue vigiando. Para sair de vez, use o ícone perto do relógio → Sair.", "The Monitor keeps watching. To quit for good, use the icon near the clock → Quit.", "监控仍在运行。如需彻底退出，请使用时钟旁的图标 → 退出。"))
                             .show();
                     }
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            lang::app_language,
+            lang::app_set_language,
             commands::engine_version,
             commands::estimate_mos,
             commands::local_status,

@@ -3,13 +3,14 @@ import { Pencil, RefreshCw, Route, Trash2, X } from "lucide-react";
 import { monitor, br, dateTime, since, type MonitorEvent, type MonitorPoint, type MonitorTarget, type MonitorTargetView } from "../../lib/core";
 import { Pill } from "../../components/ui";
 import { kindLabel } from "./TargetEditor";
+import { t, N_ } from "../../i18n";
 
 const ranges = [
   { id: "1h", label: "1 h", secs: 3600 },
   { id: "6h", label: "6 h", secs: 21600 },
   { id: "24h", label: "24 h", secs: 86400 },
-  { id: "7d", label: "7 dias", secs: 604800 },
-  { id: "30d", label: "30 dias", secs: 2592000 },
+  { id: "7d", label: N_("7 dias"), secs: 604800 },
+  { id: "30d", label: N_("30 dias"), secs: 2592000 },
 ];
 
 export const ms = (v: number | null | undefined) => (v == null ? "—" : `${br(v, v < 10 ? 1 : 0)} ms`);
@@ -39,7 +40,7 @@ function Chart({ points, from, to, warn, crit }: { points: MonitorPoint[]; from:
     band += " " + [...withMax].reverse().map((p) => `L${x(p.t).toFixed(1)} ${y(p.avg_ms!).toFixed(1)}`).join(" ") + " Z";
   }
   return (
-    <svg className="chart chart--monitor" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Latência e falhas no período">
+    <svg className="chart chart--monitor" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={t("Latência e falhas no período")}>
       {points.map((p, i) =>
         p.fail > 0 ? <rect key={i} x={x(p.t)} width={bw} y={H - Math.max(6, p.fail * H)} height={Math.max(6, p.fail * H)} className={p.fail >= 0.99 ? "tb--crit" : "tb--warn"} opacity={0.75} /> : null,
       )}
@@ -91,21 +92,21 @@ export function Detail(props: {
   const periodFail = pts.length ? pts.reduce((a, p) => a + p.fail, 0) / pts.length : null;
 
   return (
-    <aside className={`detail panel detail--${v.status}`} aria-label={`Detalhes de ${v.name}`}>
+    <aside className={`detail panel detail--${v.status}`} aria-label={t("Detalhes de {name}", { name: v.name })}>
       <header className="detail__head">
         <div className="detail__titles">
           <span className="tile__label">
-            {v.status === "critical" ? "Crítico" : v.status === "warning" ? "Atenção" : v.status === "ok" ? "OK" : "Sem dados"} · {since(v.since)}
+            {v.status === "critical" ? t("Crítico") : v.status === "warning" ? t("Atenção") : v.status === "ok" ? "OK" : t("Sem dados")} · {since(v.since)}
           </span>
           <h2 className="display-23">{v.name}</h2>
           <span className="muted mono small">{kindLabel(v.kind)} · {v.address}</span>
         </div>
-        <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar detalhes">
+        <button type="button" className="icon-btn" onClick={props.onClose} aria-label={t("Fechar detalhes")}>
           <X size={16} aria-hidden />
         </button>
       </header>
       {v.reason && v.status !== "ok" && <p className={`detail__reason txt--${v.status === "critical" ? "crit" : "warn"}`}>{v.reason}</p>}
-      <div className="segmented" role="radiogroup" aria-label="Período">
+      <div className="segmented" role="radiogroup" aria-label={t("Período")}>
         {ranges.map((r) => (
           <button key={r.id} type="button" role="radio" aria-checked={range === r.id} className="segmented__opt" onClick={() => setRange(r.id)}>
             {r.label}
@@ -115,35 +116,35 @@ export function Detail(props: {
       <div>
         <Chart points={pts} from={now - secs} to={now} warn={th.warn_ms} crit={th.crit_ms} />
         <div className="chart__axis muted small mono">
-          <span>{ranges.find((r) => r.id === range)!.label} atrás</span>
+          <span>{t("{label} atrás", { label: t(ranges.find((r) => r.id === range)!.label) })}</span>
           <span>
-            <span className="dot dot--warning" /> atenção {th.warn_ms} ms · <span className="dot dot--critical" /> crítico {th.crit_ms} ms
+            <span className="dot dot--warning" />{" "}{t("atenção {warn_ms} ms", { warn_ms: th.warn_ms })} ·{" "}<span className="dot dot--critical" />{" "}{t("crítico {crit_ms} ms", { crit_ms: th.crit_ms })}
           </span>
-          <span>agora</span>
+          <span>{t("agora")}</span>
         </div>
       </div>
       <dl className="detail__nums">
-        <div><dt>Disponível</dt><dd>{periodFail == null ? "—" : `${br(100 - periodFail * 100, periodFail > 0 && periodFail < 1 ? 2 : 0)}%`}</dd></div>
-        <div><dt>Média</dt><dd>{ms(periodAvg)}</dd></div>
-        <div><dt>Perda</dt><dd>{v.last?.loss != null ? `${br(v.last.loss, 1)}%` : "—"}</dd></div>
-        <div><dt>Jitter</dt><dd>{v.last?.jitter != null ? ms(v.last.jitter) : "—"}</dd></div>
+        <div><dt>{t("Disponível")}</dt><dd>{periodFail == null ? "—" : `${br(100 - periodFail * 100, periodFail > 0 && periodFail < 1 ? 2 : 0)}%`}</dd></div>
+        <div><dt>{t("Média")}</dt><dd>{ms(periodAvg)}</dd></div>
+        <div><dt>{t("Perda")}</dt><dd>{v.last?.loss != null ? `${br(v.last.loss, 1)}%` : "—"}</dd></div>
+        <div><dt>{t("Jitter")}</dt><dd>{v.last?.jitter != null ? ms(v.last.jitter) : "—"}</dd></div>
         {v.last?.mos != null && <div><dt>MOS</dt><dd>{br(v.last.mos, 1)}</dd></div>}
       </dl>
       {v.last && (
         <p className="muted small">
-          Última verificação {v.last_ts ? since(v.last_ts) : ""}: <span className="strong">{v.last.detail}</span>
+          {t("Última verificação")}{" "}{v.last_ts ? since(v.last_ts) : ""}: <span className="strong">{v.last.detail}</span>
           {typeof v.last.extra?.agent === "string" && ` · ${v.last.extra.agent}`}
-          {typeof v.last.extra?.cert_days === "number" && ` · certificado vence em ${v.last.extra.cert_days} dias`}
+          {typeof v.last.extra?.cert_days === "number" && t(" · certificado vence em {cert_days} dias", { cert_days: v.last.extra.cert_days })}
         </p>
       )}
       <div className="detail__events">
-        <h3 className="tile__label">Eventos</h3>
-        {evs.length === 0 && <p className="muted small">Nenhum evento no período guardado.</p>}
+        <h3 className="tile__label">{t("Eventos")}</h3>
+        {evs.length === 0 && <p className="muted small">{t("Nenhum evento no período guardado.")}</p>}
         <ul>
           {evs.map((e) => (
             <li key={e.id}>
               <span className="mono muted small">{dateTime(e.ts * 1000)}</span>
-              <Pill level={e.kind === "recovered" ? "ok" : e.level}>{e.kind === "recovered" ? "Normalizou" : e.kind === "down" ? "Caiu" : e.kind === "ip_changed" ? "IP" : e.level === "critical" ? "Crítico" : "Atenção"}</Pill>
+              <Pill level={e.kind === "recovered" ? "ok" : e.level}>{e.kind === "recovered" ? t("Normalizou") : e.kind === "down" ? t("Caiu") : e.kind === "ip_changed" ? "IP" : e.level === "critical" ? t("Crítico") : t("Atenção")}</Pill>
               <span className="small">{e.detail}</span>
             </li>
           ))}
@@ -158,26 +159,26 @@ export function Detail(props: {
             window.setTimeout(() => setTick((x) => x + 1), 6000);
           }}
         >
-          <RefreshCw size={14} aria-hidden /> Verificar agora
+          <RefreshCw size={14} aria-hidden />{" "}{t("Verificar agora")}
         </button>
         {host && (
           <button type="button" className="btn btn--sm" onClick={() => props.onMtr(host)}>
-            <Route size={14} aria-hidden /> Abrir MTR
+            <Route size={14} aria-hidden />{" "}{t("Abrir MTR")}
           </button>
         )}
         {v.owner ? (
-          <span className="muted small">Configurado no menu Yeastar</span>
+          <span className="muted small">{t("Configurado no menu Yeastar")}</span>
         ) : (
           <button type="button" className="btn btn--sm" onClick={props.onEdit}>
-            <Pencil size={14} aria-hidden /> Editar
+            <Pencil size={14} aria-hidden />{" "}{t("Editar")}
           </button>
         )}
         {v.owner ? null : confirm ? (
           <button type="button" className="btn btn--sm btn--danger" onClick={props.onDelete}>
-            Confirmar exclusão
+            {t("Confirmar exclusão")}
           </button>
         ) : (
-          <button type="button" className="icon-btn" onClick={() => setConfirm(true)} aria-label="Excluir" title="Excluir (apaga o histórico)">
+          <button type="button" className="icon-btn" onClick={() => setConfirm(true)} aria-label={t("Excluir")} title={t("Excluir (apaga o histórico)")}>
             <Trash2 size={14} aria-hidden />
           </button>
         )}

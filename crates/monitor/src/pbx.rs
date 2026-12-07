@@ -2,6 +2,7 @@
 //! WebSocket de eventos para saber na hora quando ramal ou tronco cai. Mudanças viram eventos do
 //! Monitor (notificação, webhook e e-mail).
 
+use comunic_core::{tr, trf};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -113,13 +114,25 @@ pub fn diff(cfg: &Pbx, old: &PbxView, trunks: &[Trunk], exts: &[Extension], firs
                 (Some(false), true) | (None, true) => out.push(Change {
                     level: Level::Critical,
                     kind: "down",
-                    title: format!("{}: tronco {} caiu", cfg.name, t.name),
+                    title: trf!(
+                        "{}: tronco {} caiu",
+                        "{}: trunk {} is down",
+                        "{}：中继 {} 已中断",
+                        cfg.name,
+                        t.name
+                    ),
                     detail: format!("{label} ({})", if t.host.is_empty() { &t.kind } else { &t.host }),
                 }),
                 (Some(true), false) if !first => out.push(Change {
                     level: Level::Ok,
                     kind: "recovered",
-                    title: format!("{}: tronco {} normalizou", cfg.name, t.name),
+                    title: trf!(
+                        "{}: tronco {} normalizou",
+                        "{}: trunk {} recovered",
+                        "{}：中继 {} 已恢复",
+                        cfg.name,
+                        t.name
+                    ),
                     detail: label.to_string(),
                 }),
                 _ => {}
@@ -134,18 +147,42 @@ pub fn diff(cfg: &Pbx, old: &PbxView, trunks: &[Trunk], exts: &[Extension], firs
             (Some(true), false) | (None, false) => out.push(Change {
                 level: Level::Warning,
                 kind: "degraded",
-                title: format!("{}: ramal {who} desregistrou", cfg.name),
+                title: trf!(
+                    "{}: ramal {who} desregistrou",
+                    "{}: extension {who} unregistered",
+                    "{}：分机 {who} 已注销",
+                    cfg.name
+                ),
                 detail: if cfg.checks.ext_any_device {
-                    "nenhum aparelho (telefone ou Linkus) registrado".into()
+                    tr!(
+                        "nenhum aparelho (telefone ou Linkus) registrado",
+                        "no device (phone or Linkus) registered",
+                        "没有设备（电话或 Linkus）注册"
+                    )
+                    .into()
                 } else {
-                    "o telefone SIP não está registrado no PABX".into()
+                    tr!(
+                        "o telefone SIP não está registrado no PABX",
+                        "the SIP phone is not registered on the PBX",
+                        "SIP 电话未在 PBX 上注册"
+                    )
+                    .into()
                 },
             }),
             (Some(false), true) if !first => out.push(Change {
                 level: Level::Ok,
                 kind: "recovered",
-                title: format!("{}: ramal {who} registrou", cfg.name),
-                detail: e.sip_ip.clone().map(|ip| format!("telefone em {ip}")).unwrap_or_default(),
+                title: trf!(
+                    "{}: ramal {who} registrou",
+                    "{}: extension {who} registered",
+                    "{}：分机 {who} 已注册",
+                    cfg.name
+                ),
+                detail: e
+                    .sip_ip
+                    .clone()
+                    .map(|ip| trf!("telefone em {ip}", "phone at {ip}", "电话位于 {ip}"))
+                    .unwrap_or_default(),
             }),
             _ => {}
         }
@@ -194,9 +231,17 @@ fn recount(v: &mut PbxView, cfg: &Pbx) {
     let (status, reason) = if v.trunks_bad > 0 {
         let names: Vec<&str> =
             v.trunks.iter().filter(|t| t.monitored && t.bad).map(|t| t.trunk.name.as_str()).collect();
-        (Level::Critical, format!("tronco fora: {}", names.join(", ")))
+        (Level::Critical, trf!("tronco fora: {}", "trunk down: {}", "中继中断：{}", names.join(", ")))
     } else if !watched_off.is_empty() {
-        (Level::Warning, format!("ramal sem registro: {}", watched_off.join(", ")))
+        (
+            Level::Warning,
+            trf!(
+                "ramal sem registro: {}",
+                "extension not registered: {}",
+                "分机未注册：{}",
+                watched_off.join(", ")
+            ),
+        )
     } else {
         (Level::Ok, String::new())
     };
@@ -375,7 +420,12 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                                 Change {
                                     level: Level::Ok,
                                     kind: "recovered",
-                                    title: format!("{}: API do PABX voltou a responder", cfg.name),
+                                    title: trf!(
+                                        "{}: API do PABX voltou a responder",
+                                        "{}: PBX API answering again",
+                                        "{}：PBX API 已恢复响应",
+                                        cfg.name
+                                    ),
                                     detail: String::new(),
                                 },
                             );
@@ -399,9 +449,14 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                                 }
                                 v.status = Level::Critical;
                                 v.reason = if auth {
-                                    "credenciais da API recusadas".into()
+                                    tr!(
+                                        "credenciais da API recusadas",
+                                        "API credentials refused",
+                                        "API 凭据被拒绝"
+                                    )
+                                    .into()
                                 } else {
-                                    "API sem resposta".into()
+                                    tr!("API sem resposta", "API not answering", "API 无响应").into()
                                 };
                             }
                         }
@@ -414,9 +469,19 @@ fn spawn(wk: &Worker, m: Weak<Monitor>) {
                                     level: Level::Critical,
                                     kind: "down",
                                     title: if auth {
-                                        format!("{}: acesso à API recusado", cfg.name)
+                                        trf!(
+                                            "{}: acesso à API recusado",
+                                            "{}: API access refused",
+                                            "{}：API 访问被拒绝",
+                                            cfg.name
+                                        )
                                     } else {
-                                        format!("{}: PABX sem resposta pela API", cfg.name)
+                                        trf!(
+                                            "{}: PABX sem resposta pela API",
+                                            "{}: PBX not answering through the API",
+                                            "{}：PBX 未通过 API 响应",
+                                            cfg.name
+                                        )
                                     },
                                     detail: e.to_string(),
                                 }],

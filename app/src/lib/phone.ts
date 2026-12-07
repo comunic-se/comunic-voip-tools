@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { invokeLogged } from "./log";
 import { listen } from "@tauri-apps/api/event";
 import { inApp, type SipTransport } from "./core";
+import { t, N_ } from "../i18n";
 
 export type CodecId = "pcmu" | "pcma" | "g722";
 export type SrtpMode = "off" | "optional" | "required";
@@ -188,7 +189,7 @@ type PhoneEvent =
 const names: Record<string, string> = {};
 
 function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (!inApp()) return Promise.reject(new Error("Abra pelo aplicativo para usar o discador."));
+  if (!inApp()) return Promise.reject(new Error(t("Abra pelo aplicativo para usar o discador.")));
   return invokeLogged<T>(cmd, args);
 }
 
@@ -341,34 +342,39 @@ export function usePhone(): PhoneStore {
 // ───────────────────────────────────────── textos
 
 export const stateLabel: Record<CallState, string> = {
-  dialing: "Chamando…",
-  ringing: "Tocando no destino",
-  early: "Áudio da operadora",
-  incoming: "Chamada recebida",
-  connected: "Em ligação",
-  ended: "Encerrada",
+  dialing: N_("Chamando…"),
+  ringing: N_("Tocando no destino"),
+  early: N_("Áudio da operadora"),
+  incoming: N_("Chamada recebida"),
+  connected: N_("Em ligação"),
+  ended: N_("Encerrada"),
 };
 
 export const resultLabel: Record<string, string> = {
-  atendida: "Atendida",
-  perdida: "Perdida",
-  recusada: "Recusada",
-  ocupado: "Ocupado",
-  cancelada: "Cancelada",
-  falhou: "Falhou",
-  transferida: "Transferida",
-  nao_atendida: "Não atendida",
-  atendida_outro: "Atendida em outro aparelho",
+  atendida: N_("Atendida"),
+  perdida: N_("Perdida"),
+  recusada: N_("Recusada"),
+  ocupado: N_("Ocupado"),
+  cancelada: N_("Cancelada"),
+  falhou: N_("Falhou"),
+  transferida: N_("Transferida"),
+  nao_atendida: N_("Não atendida"),
+  atendida_outro: N_("Atendida em outro aparelho"),
 };
 
 export const accountStateLabel: Record<AccountView["state"], string> = {
-  connecting: "Conectando",
-  registering: "Registrando",
-  registered: "Registrado",
-  failed: "Com problema",
-  no_register: "Sem registro",
-  disabled: "Desativada",
+  connecting: N_("Conectando"),
+  registering: N_("Registrando"),
+  registered: N_("Registrado"),
+  failed: N_("Com problema"),
+  no_register: N_("Sem registro"),
+  disabled: N_("Desativada"),
 };
+
+/** Textos já traduzidos para o idioma atual. */
+export const stateText = (s: CallState) => t(stateLabel[s]);
+export const resultText = (r: string) => (resultLabel[r] ? t(resultLabel[r]) : r);
+export const accountStateText = (s: AccountView["state"]) => t(accountStateLabel[s]);
 
 export const codecLabel: Record<CodecId, string> = { g722: "G.722 (HD)", pcma: "G.711 A-law", pcmu: "G.711 µ-law" };
 
@@ -380,7 +386,7 @@ export function duration(s: number) {
   return h ? `${h}:${p(m)}:${p(ss)}` : `${p(m)}:${p(ss)}`;
 }
 
-export const who = (c: { name: string | null; number: string }) => c.name || names[c.number] || c.number || "Desconhecido";
+export const who = (c: { name: string | null; number: string }) => c.name || names[c.number] || c.number || t("Desconhecido");
 
 export const newAccount = (): AccountConfig => ({
   id: "",

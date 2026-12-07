@@ -1,6 +1,7 @@
 //! Alertas: webhook (n8n, Make, Zapier…: um POST com JSON por evento, com texto pronto para
 //! WhatsApp/Telegram) e e-mail por SMTP (eventos agrupados e relatório diário).
 
+use comunic_core::{tr, trf};
 use std::time::Duration;
 
 use comunic_core::verdict::Level;
@@ -88,10 +89,25 @@ pub fn post(url: &str, body: &serde_json::Value) -> Result<u16, String> {
         }
         match c.post(url).json(body).send() {
             Ok(r) if r.status().is_success() => return Ok(r.status().as_u16()),
-            Ok(r) => last = format!("o webhook respondeu HTTP {}", r.status().as_u16()),
+            Ok(r) => {
+                last = trf!(
+                    "o webhook respondeu HTTP {}",
+                    "the webhook answered HTTP {}",
+                    "Webhook 返回 HTTP {}",
+                    r.status().as_u16()
+                )
+            }
             Err(e) => {
-                last =
-                    if e.is_timeout() { "o webhook não respondeu em 10 s".into() } else { error_chain(&e) }
+                last = if e.is_timeout() {
+                    tr!(
+                        "o webhook não respondeu em 10 s",
+                        "the webhook didn't answer within 10 s",
+                        "Webhook 在 10 秒内无响应"
+                    )
+                    .into()
+                } else {
+                    error_chain(&e)
+                }
             }
         }
     }
@@ -121,14 +137,20 @@ fn dot(l: Level) -> &'static str {
 
 /// Envia um e-mail (texto + HTML). Erros já em português.
 pub fn send_email(cfg: &Email, subject: &str, text: &str, html: &str) -> Result<(), String> {
-    let from: Mailbox = cfg.from.trim().parse().map_err(|_| format!("remetente inválido: {}", cfg.from))?;
+    let from: Mailbox = cfg
+        .from
+        .trim()
+        .parse()
+        .map_err(|_| trf!("remetente inválido: {}", "invalid sender: {}", "发件人无效：{}", cfg.from))?;
     let mut b = Message::builder().from(from).subject(subject);
     let to = cfg.recipients();
     if to.is_empty() {
-        return Err("nenhum destinatário válido".into());
+        return Err(tr!("nenhum destinatário válido", "no valid recipient", "没有有效的收件人").into());
     }
     for r in &to {
-        b = b.to(r.parse().map_err(|_| format!("destinatário inválido: {r}"))?);
+        b = b.to(r
+            .parse()
+            .map_err(|_| trf!("destinatário inválido: {r}", "invalid recipient: {r}", "收件人无效：{r}"))?);
     }
     let msg = b
         .multipart(MultiPart::alternative_plain_html(text.to_string(), html.to_string()))
@@ -139,7 +161,7 @@ pub fn send_email(cfg: &Email, subject: &str, text: &str, html: &str) -> Result<
         "none" => Ok(SmtpTransport::builder_dangerous(host)),
         _ => SmtpTransport::starttls_relay(host),
     }
-    .map_err(|e| format!("servidor SMTP inválido: {e}"))?
+    .map_err(|e| trf!("servidor SMTP inválido: {e}", "invalid SMTP server: {e}", "SMTP 服务器无效：{e}"))?
     .port(cfg.port)
     .timeout(Some(Duration::from_secs(20)));
     let builder = if cfg.user.trim().is_empty() {
@@ -150,9 +172,19 @@ pub fn send_email(cfg: &Email, subject: &str, text: &str, html: &str) -> Result<
     builder.build().send(&msg).map(|_| ()).map_err(|e| {
         let s = e.to_string();
         if s.contains("535") || s.to_lowercase().contains("authentication") {
-            "o servidor recusou usuário/senha (no Gmail/Microsoft 365 use uma senha de app)".into()
+            tr!(
+                "o servidor recusou usuário/senha (no Gmail/Microsoft 365 use uma senha de app)",
+                "the server refused the user/password (on Gmail/Microsoft 365 use an app password)",
+                "服务器拒绝了用户名/密码（Gmail/Microsoft 365 请使用应用专用密码）"
+            )
+            .into()
         } else if e.is_transient() || s.contains("timed out") || s.contains("Connection refused") {
-            format!("não conectou ao SMTP {host}:{} ({s})", cfg.port)
+            trf!(
+                "não conectou ao SMTP {host}:{} ({s})",
+                "could not connect to SMTP {host}:{} ({s})",
+                "无法连接到 SMTP {host}:{}（{s}）",
+                cfg.port
+            )
         } else {
             s
         }
@@ -170,9 +202,19 @@ pub fn events_email(host: &str, items: &[(Subject, Event)], tz_offset_min: i32) 
     let subject = if items.len() == 1 {
         format!("{icon} {} — Monitor {host}", items[0].1.title)
     } else {
-        format!("{icon} {} alertas do Monitor {host} — {}", items.len(), items[0].1.title)
+        trf!(
+            "{icon} {} alertas do Monitor {host} — {}",
+            "{icon} {} Monitor alerts {host} — {}",
+            "{icon} {} 条监控告警 {host} — {}",
+            items.len(),
+            items[0].1.title
+        )
     };
-    let mut text = format!("Monitor do Comunic - Voip Tools em {host}\n\n");
+    let mut text = trf!(
+        "Monitor do Comunic - Voip Tools em {host}\n\n",
+        "Comunic - Voip Tools Monitor on {host}\n\n",
+        "Comunic - Voip Tools 监控（{host}）\n\n"
+    );
     let mut rows = String::new();
     for (t, e) in items {
         let when = fmt_time_tz(e.ts, tz_offset_min);
@@ -189,7 +231,7 @@ pub fn events_email(host: &str, items: &[(Subject, Event)], tz_offset_min: i32) 
         ));
     }
     let html = wrap(
-        &format!("Alertas do Monitor · {}", esc(host)),
+        &trf!("Alertas do Monitor · {}", "Monitor alerts · {}", "监控告警 · {}", esc(host)),
         &format!("<table style=\"border-collapse:collapse;width:100%;font-size:14px\">{rows}</table>"),
     );
     (subject, text, html)
@@ -201,7 +243,12 @@ pub fn wrap(title: &str, body: &str) -> String {
          <div style=\"padding:16px 20px;background:linear-gradient(90deg,#00C4E3,#00A0E1);color:#fff;border-radius:10px 10px 0 0\">\
          <b style=\"font-size:16px\">COMUNIC.SE</b> <span style=\"opacity:.85\">· Voip Tools</span><div style=\"font-size:18px;margin-top:4px\">{title}</div></div>\
          <div style=\"padding:16px 20px;border:1px solid #E3E8EF;border-top:0;border-radius:0 0 10px 10px\">{body}</div>\
-         <p style=\"color:#8A94A6;font-size:12px;margin-top:10px\">Enviado automaticamente pelo Monitor do Comunic - Voip Tools.</p></div>"
+         <p style=\"color:#8A94A6;font-size:12px;margin-top:10px\">{}</p></div>",
+        tr!(
+            "Enviado automaticamente pelo Monitor do Comunic - Voip Tools.",
+            "Sent automatically by the Comunic - Voip Tools Monitor.",
+            "由 Comunic - Voip Tools 监控自动发送。"
+        )
     )
 }
 

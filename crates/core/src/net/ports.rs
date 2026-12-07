@@ -4,6 +4,7 @@
 //! UDP não tem handshake: na 5060 vai um SIP OPTIONS, na 3478 um STUN, na 53 uma consulta DNS.
 //! Nas demais, sem resposta = "aberta ou filtrada" (é o máximo que dá para saber sem resposta).
 
+use crate::{tr, trf};
 use native_tls::TlsConnector;
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
@@ -81,12 +82,18 @@ pub fn parse_ports(spec: &str) -> Result<Vec<(u16, Proto)>, String> {
                     "tcp" => Proto::Tcp,
                     "udp" => Proto::Udp,
                     "tls" => Proto::Tls,
-                    _ => return Err(format!("Protocolo desconhecido em \"{item}\" (use tcp, udp ou tls).")),
+                    _ => {
+                        return Err(trf!(
+                            "Protocolo desconhecido em \"{item}\" (use tcp, udp ou tls).",
+                            "Unknown protocol in \"{item}\" (use tcp, udp or tls).",
+                            "“{item}”中的协议未知（请使用 tcp、udp 或 tls）。"
+                        ))
+                    }
                 }),
             ),
             None => (item, None),
         };
-        let bad = || format!("Porta inválida: \"{item}\".");
+        let bad = || trf!("Porta inválida: \"{item}\".", "Invalid port: \"{item}\".", "端口无效：“{item}”。");
         let (a, b) = match range.split_once('-') {
             Some((a, b)) => {
                 (a.trim().parse::<u16>().map_err(|_| bad())?, b.trim().parse::<u16>().map_err(|_| bad())?)
@@ -110,16 +117,23 @@ pub fn parse_ports(spec: &str) -> Result<Vec<(u16, Proto)>, String> {
             }
         }
         if out.len() > 2000 {
-            return Err("No máximo 2000 portas por teste.".into());
+            return Err(tr!(
+                "No máximo 2000 portas por teste.",
+                "At most 2000 ports per test.",
+                "每次测试最多 2000 个端口。"
+            )
+            .into());
         }
     }
     if out.is_empty() {
-        return Err("Informe ao menos uma porta.".into());
+        return Err(
+            tr!("Informe ao menos uma porta.", "Enter at least one port.", "请至少填写一个端口。").into()
+        );
     }
     Ok(out)
 }
 
-/// Conjuntos prontos para o técnico.
+/// Conjuntos prontos para o técnico (nomes traduzidos na interface).
 pub const PRESETS: &[(&str, &str)] = &[
     ("VoIP", "5060/udp, 5060/tcp, 5061/tls, 3478/udp, 443/tls"),
     ("Yeastar", "5060/udp, 5060/tcp, 5061/tls, 8088/tcp, 8443/tls, 443/tls, 8111/tcp"),
@@ -129,10 +143,12 @@ pub const PRESETS: &[(&str, &str)] = &[
 
 fn result(port: u16, proto: Proto, state: PortState, detail: Option<String>, rtt: Option<f64>) -> PortResult {
     let (level, label) = match (state, proto) {
-        (PortState::Open, _) => (Level::Ok, "Aberta"),
-        (PortState::Closed, _) => (Level::Critical, "Fechada"),
-        (PortState::Filtered, Proto::Udp) => (Level::Warning, "Aberta ou filtrada"),
-        (PortState::Filtered, _) => (Level::Critical, "Filtrada"),
+        (PortState::Open, _) => (Level::Ok, tr!("Aberta", "Open", "开放")),
+        (PortState::Closed, _) => (Level::Critical, tr!("Fechada", "Closed", "已关闭")),
+        (PortState::Filtered, Proto::Udp) => {
+            (Level::Warning, tr!("Aberta ou filtrada", "Open or filtered", "开放或被过滤"))
+        }
+        (PortState::Filtered, _) => (Level::Critical, tr!("Filtrada", "Filtered", "被过滤")),
     };
     PortResult { port, proto, state, level, state_label: label, detail, rtt_ms: rtt, cert: None }
 }
@@ -148,12 +164,22 @@ pub fn check(host: &str, ip: IpAddr, port: u16, proto: Proto, timeout: Duration)
             let t0 = Instant::now();
             match TcpStream::connect_timeout(&addr, timeout) {
                 Ok(_) => result(port, proto, PortState::Open, None, Some(ms(t0))),
-                Err(e) if e.kind() == ErrorKind::ConnectionRefused => {
-                    result(port, proto, PortState::Closed, Some("conexão recusada".into()), Some(ms(t0)))
-                }
-                Err(_) => {
-                    result(port, proto, PortState::Filtered, Some("sem resposta (firewall?)".into()), None)
-                }
+                Err(e) if e.kind() == ErrorKind::ConnectionRefused => result(
+                    port,
+                    proto,
+                    PortState::Closed,
+                    Some(tr!("conexão recusada", "connection refused", "连接被拒绝").into()),
+                    Some(ms(t0)),
+                ),
+                Err(_) => result(
+                    port,
+                    proto,
+                    PortState::Filtered,
+                    Some(
+                        tr!("sem resposta (firewall?)", "no answer (firewall?)", "无响应（防火墙？）").into(),
+                    ),
+                    None,
+                ),
             }
         }
         Proto::Tls => tls(host, addr, timeout),
@@ -170,7 +196,7 @@ fn tls(host: &str, addr: SocketAddr, timeout: Duration) -> PortResult {
                 addr.port(),
                 Proto::Tls,
                 PortState::Closed,
-                Some("conexão recusada".into()),
+                Some(tr!("conexão recusada", "connection refused", "连接被拒绝").into()),
                 Some(ms(t0)),
             )
         }
@@ -179,7 +205,7 @@ fn tls(host: &str, addr: SocketAddr, timeout: Duration) -> PortResult {
                 addr.port(),
                 Proto::Tls,
                 PortState::Filtered,
-                Some("sem resposta (firewall?)".into()),
+                Some(tr!("sem resposta (firewall?)", "no answer (firewall?)", "无响应（防火墙？）").into()),
                 None,
             )
         }
@@ -206,7 +232,14 @@ fn tls(host: &str, addr: SocketAddr, timeout: Duration) -> PortResult {
             addr.port(),
             Proto::Tls,
             PortState::Open,
-            Some("TCP aberta, mas o handshake TLS falhou (não é TLS?)".into()),
+            Some(
+                tr!(
+                    "TCP aberta, mas o handshake TLS falhou (não é TLS?)",
+                    "TCP open, but the TLS handshake failed (not TLS?)",
+                    "TCP 已开放，但 TLS 握手失败（不是 TLS？）"
+                )
+                .into(),
+            ),
             Some(rtt),
         );
     };
@@ -218,20 +251,26 @@ fn tls(host: &str, addr: SocketAddr, timeout: Duration) -> PortResult {
         .map(|der| parse_cert(&der, trusted));
     let mut r = result(addr.port(), Proto::Tls, PortState::Open, None, Some(rtt));
     if let Some(c) = &cert {
-        let mut d = format!("certificado {}", c.subject.as_deref().unwrap_or("sem nome"));
+        let mut d = trf!(
+            "certificado {}",
+            "certificate {}",
+            "证书 {}",
+            c.subject.as_deref().unwrap_or(tr!("sem nome", "no name", "无名称"))
+        );
         if let Some(days) = c.days_left {
             if days < 0 {
-                d += &format!(" · VENCIDO há {} dia(s)", -days);
+                d += &trf!(" · VENCIDO há {} dia(s)", " · EXPIRED {} day(s) ago", " · 已过期 {} 天", -days);
                 r.level = Level::Critical;
             } else {
-                d += &format!(" · vence em {days} dia(s)");
+                d += &trf!(" · vence em {days} dia(s)", " · expires in {days} day(s)", " · {days} 天后过期");
                 if days < 15 {
                     r.level = Level::Warning;
                 }
             }
         }
         if !c.trusted {
-            d += " · não confiável para este nome";
+            d +=
+                tr!(" · não confiável para este nome", " · not trusted for this name", " · 对此名称不受信任");
             r.level = r.level.max(Level::Warning);
         }
         r.detail = Some(d);
@@ -283,14 +322,21 @@ fn udp(ip: IpAddr, port: u16, timeout: Duration) -> PortResult {
                 let d = format!("SIP {}{}", r.status, r.agent.map(|a| format!(" · {a}")).unwrap_or_default());
                 result(port, Proto::Udp, PortState::Open, Some(d), Some(r.rtt_ms))
             }
-            None if t0.elapsed() < timeout / 2 => {
-                result(port, Proto::Udp, PortState::Closed, Some("porta inalcançável".into()), None)
-            }
+            None if t0.elapsed() < timeout / 2 => result(
+                port,
+                Proto::Udp,
+                PortState::Closed,
+                Some(tr!("porta inalcançável", "port unreachable", "端口不可达").into()),
+                None,
+            ),
             None => result(
                 port,
                 Proto::Udp,
                 PortState::Filtered,
-                Some("sem resposta ao SIP OPTIONS".into()),
+                Some(
+                    tr!("sem resposta ao SIP OPTIONS", "no answer to SIP OPTIONS", "SIP OPTIONS 无响应")
+                        .into(),
+                ),
                 None,
             ),
         };
@@ -298,14 +344,30 @@ fn udp(ip: IpAddr, port: u16, timeout: Duration) -> PortResult {
     if port == 53 {
         let t0 = Instant::now();
         return match dns::query(ip, "comunic.se", dns::RType::A, timeout) {
-            Ok(_) => {
-                result(port, Proto::Udp, PortState::Open, Some("servidor DNS respondeu".into()), Some(ms(t0)))
-            }
-            Err(_) => result(port, Proto::Udp, PortState::Filtered, Some("sem resposta DNS".into()), None),
+            Ok(_) => result(
+                port,
+                Proto::Udp,
+                PortState::Open,
+                Some(tr!("servidor DNS respondeu", "DNS server answered", "DNS 服务器已响应").into()),
+                Some(ms(t0)),
+            ),
+            Err(_) => result(
+                port,
+                Proto::Udp,
+                PortState::Filtered,
+                Some(tr!("sem resposta DNS", "no DNS answer", "DNS 无响应").into()),
+                None,
+            ),
         };
     }
     let Ok(s) = UdpSocket::bind(if ip.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }) else {
-        return result(port, Proto::Udp, PortState::Filtered, Some("socket indisponível".into()), None);
+        return result(
+            port,
+            Proto::Udp,
+            PortState::Filtered,
+            Some(tr!("socket indisponível", "socket unavailable", "套接字不可用").into()),
+            None,
+        );
     };
     if s.connect(SocketAddr::new(ip, port)).is_err() {
         return result(port, Proto::Udp, PortState::Filtered, None, None);
@@ -321,19 +383,38 @@ fn udp(ip: IpAddr, port: u16, timeout: Duration) -> PortResult {
         match s.recv(&mut buf) {
             Ok(n) => {
                 let d = if payload.len() == 20 && n >= 20 {
-                    "STUN respondeu".to_string()
+                    tr!("STUN respondeu", "STUN answered", "STUN 已响应").to_string()
                 } else {
-                    format!("respondeu ({n} bytes)")
+                    trf!("respondeu ({n} bytes)", "answered ({n} bytes)", "已响应（{n} 字节）")
                 };
                 return result(port, Proto::Udp, PortState::Open, Some(d), Some(ms(t0)));
             }
             Err(e) if e.kind() == ErrorKind::ConnectionRefused || e.kind() == ErrorKind::ConnectionReset => {
-                return result(port, Proto::Udp, PortState::Closed, Some("porta inalcançável".into()), None)
+                return result(
+                    port,
+                    Proto::Udp,
+                    PortState::Closed,
+                    Some(tr!("porta inalcançável", "port unreachable", "端口不可达").into()),
+                    None,
+                )
             }
             Err(_) => {}
         }
     }
-    result(port, Proto::Udp, PortState::Filtered, Some("sem resposta (UDP não confirma)".into()), None)
+    result(
+        port,
+        Proto::Udp,
+        PortState::Filtered,
+        Some(
+            tr!(
+                "sem resposta (UDP não confirma)",
+                "no answer (UDP doesn't confirm)",
+                "无响应（UDP 无法确认）"
+            )
+            .into(),
+        ),
+        None,
+    )
 }
 
 fn stun_request() -> Vec<u8> {
@@ -363,7 +444,12 @@ pub fn scan(host: &str, spec: &str, cancel: &Cancel, on: impl FnMut(PortEvent) +
         Some(ip) => ip,
         None => {
             return emit(PortEvent::Failed {
-                message: format!("Não foi possível resolver \"{}\".", host.trim()),
+                message: trf!(
+                    "Não foi possível resolver \"{}\".",
+                    "Could not resolve \"{}\".",
+                    "无法解析“{}”。",
+                    host.trim()
+                ),
             })
         }
     };

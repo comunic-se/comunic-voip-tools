@@ -2,24 +2,25 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import { historico, br, dateTime, errorText, inApp, type HistoryKind, type HistorySummary, type Metric } from "../../lib/core";
 import { Section } from "../../components/ui";
+import { t, N_ } from "../../i18n";
 
 const kinds: { id: HistoryKind | "todos"; label: string }[] = [
-  { id: "todos", label: "Todos" },
-  { id: "ping", label: "Ping" },
+  { id: "todos", label: N_("Todos") },
+  { id: "ping", label: N_("Ping") },
   { id: "mtr", label: "MTR" },
-  { id: "stability", label: "Estabilidade" },
-  { id: "speed", label: "Velocidade" },
-  { id: "sipalg", label: "SIP ALG" },
-  { id: "register", label: "Registro" },
-  { id: "qualify", label: "Qualify" },
-  { id: "udp_session", label: "Sessão UDP" },
+  { id: "stability", label: N_("Estabilidade") },
+  { id: "speed", label: N_("Velocidade") },
+  { id: "sipalg", label: N_("SIP ALG") },
+  { id: "register", label: N_("Registro") },
+  { id: "qualify", label: N_("Qualify") },
+  { id: "udp_session", label: N_("Sessão UDP") },
 ];
-const kindLabel = (k: HistoryKind) => kinds.find((x) => x.id === k)?.label ?? k;
+const kindLabel = (k: HistoryKind) => { const l = kinds.find((x) => x.id === k)?.label; return l ? t(l) : k; };
 
 const fmt = (m: Metric, v: number | null) => {
   if (v == null) return "—";
-  if (m.key === "alg") return v ? "Ativo" : "Inativo";
-  if (m.unit === "bool") return v ? "Sim" : "Não";
+  if (m.key === "alg") return v ? t("Ativo") : t("Inativo");
+  if (m.unit === "bool") return v ? t("Sim") : t("Não");
   const d = m.unit === "%" || m.unit === "Mbps" || m.key === "mos" || (m.unit === "ms" && Math.abs(v) < 10) ? 1 : 0;
   return `${br(v, d)}${m.unit ? (m.unit === "%" ? "%" : ` ${m.unit}`) : ""}`;
 };
@@ -78,38 +79,38 @@ export function Historico({ active }: { active: boolean }) {
       {picked.length === 2 && <Compare a={picked[0].created_ms <= picked[1].created_ms ? picked[0] : picked[1]} b={picked[0].created_ms <= picked[1].created_ms ? picked[1] : picked[0]} onClear={() => setSel([])} />}
       <Section
         id="t-hist"
-        title="Histórico"
-        subtitle="Salve um resultado antes e outro depois de uma mudança (roteador, operadora, SIP ALG) e marque os dois para comparar."
+        title={t("Histórico")}
+        subtitle={t("Salve um resultado antes e outro depois de uma mudança (roteador, operadora, SIP ALG) e marque os dois para comparar.")}
         actions={
           <button type="button" className="btn btn--sm" onClick={load}>
-            <RefreshCw size={14} aria-hidden /> Atualizar
+            <RefreshCw size={14} aria-hidden />{" "}{t("Atualizar")}
           </button>
         }
       >
-        <div className="chips chips--presets" role="radiogroup" aria-label="Filtrar por tipo">
+        <div className="chips chips--presets" role="radiogroup" aria-label={t("Filtrar por tipo")}>
           {kinds.map((k) => (
             <button key={k.id} type="button" role="radio" aria-checked={filter === k.id} className="chip chip--button" onClick={() => setFilter(k.id)}>
-              {k.label}
+              {t(k.label)}
               {k.id !== "todos" && ` · ${items.filter((i) => i.kind === k.id).length}`}
             </button>
           ))}
         </div>
         {err && <p className="error">{err}</p>}
         {!err && !shown.length && (
-          <p className="muted">{inApp() ? "Nada salvo ainda. Use “Salvar no histórico” nos resultados de Ping, MTR, Estabilidade, Velocidade e SIP ALG." : "Abra pelo aplicativo para ver o histórico."}</p>
+          <p className="muted">{inApp() ? t("Nada salvo ainda. Use “Salvar no histórico” nos resultados de Ping, MTR, Estabilidade, Velocidade e SIP ALG.") : t("Abra pelo aplicativo para ver o histórico.")}</p>
         )}
-        {picked.length === 1 && <p className="muted small">Marque outro resultado de {kindLabel(picked[0].kind)} para comparar.</p>}
+        {picked.length === 1 && <p className="muted small">{t("Marque outro resultado de {kind} para comparar.", { kind: kindLabel(picked[0].kind) })}</p>}
         {shown.length > 0 && (
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
-                  <th aria-label="Comparar" />
-                  <th>Resultado</th>
-                  <th>Tipo</th>
-                  <th>Data</th>
-                  <th>Principais números</th>
-                  <th aria-label="Ações" />
+                  <th aria-label={t("Comparar")} />
+                  <th>{t("Resultado")}</th>
+                  <th>{t("Tipo")}</th>
+                  <th>{t("Data")}</th>
+                  <th>{t("Principais números")}</th>
+                  <th aria-label={t("Ações")} />
                 </tr>
               </thead>
               <tbody>
@@ -118,7 +119,7 @@ export function Historico({ active }: { active: boolean }) {
                   return (
                     <tr key={it.id} className={sel.includes(it.id) ? "row--selected" : undefined}>
                       <td>
-                        <input type="checkbox" className="check__box" checked={sel.includes(it.id)} disabled={off} onChange={() => toggle(it)} aria-label={`Comparar ${it.label || it.title}`} title={off ? "Só compara resultados do mesmo tipo" : "Comparar"} />
+                        <input type="checkbox" className="check__box" checked={sel.includes(it.id)} disabled={off} onChange={() => toggle(it)} aria-label={t("Comparar {v0}", { v0: it.label || it.title })} title={off ? t("Só compara resultados do mesmo tipo") : t("Comparar")} />
                       </td>
                       <td>
                         {editing?.id === it.id ? (
@@ -129,8 +130,8 @@ export function Historico({ active }: { active: boolean }) {
                               void rename();
                             }}
                           >
-                            <input className="input input--sm" autoFocus value={editing.label} maxLength={120} onChange={(e) => setEditing({ id: it.id, label: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setEditing(null)} aria-label="Novo nome" />
-                            <button type="submit" className="icon-btn" aria-label="Salvar nome"><Check size={15} aria-hidden /></button>
+                            <input className="input input--sm" autoFocus value={editing.label} maxLength={120} onChange={(e) => setEditing({ id: it.id, label: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setEditing(null)} aria-label={t("Novo nome")} />
+                            <button type="submit" className="icon-btn" aria-label={t("Salvar nome")}><Check size={15} aria-hidden /></button>
                           </form>
                         ) : (
                           <div className="cell-main">
@@ -148,13 +149,13 @@ export function Historico({ active }: { active: boolean }) {
                         <div className="row-actions">
                           {confirm === it.id ? (
                             <>
-                              <button type="button" className="btn btn--sm btn--danger" onClick={() => remove(it.id)}>Excluir</button>
-                              <button type="button" className="icon-btn" onClick={() => setConfirm(null)} aria-label="Cancelar"><X size={15} aria-hidden /></button>
+                              <button type="button" className="btn btn--sm btn--danger" onClick={() => remove(it.id)}>{t("Excluir")}</button>
+                              <button type="button" className="icon-btn" onClick={() => setConfirm(null)} aria-label={t("Cancelar")}><X size={15} aria-hidden /></button>
                             </>
                           ) : (
                             <>
-                              <button type="button" className="icon-btn" onClick={() => setEditing({ id: it.id, label: it.label || it.title })} aria-label="Renomear" title="Renomear"><Pencil size={14} aria-hidden /></button>
-                              <button type="button" className="icon-btn" onClick={() => setConfirm(it.id)} aria-label="Excluir" title="Excluir"><Trash2 size={14} aria-hidden /></button>
+                              <button type="button" className="icon-btn" onClick={() => setEditing({ id: it.id, label: it.label || it.title })} aria-label={t("Renomear")} title={t("Renomear")}><Pencil size={14} aria-hidden /></button>
+                              <button type="button" className="icon-btn" onClick={() => setConfirm(it.id)} aria-label={t("Excluir")} title={t("Excluir")}><Trash2 size={14} aria-hidden /></button>
                             </>
                           )}
                         </div>
@@ -196,11 +197,11 @@ function Compare({ a, b, onClear }: { a: HistorySummary; b: HistorySummary; onCl
   return (
     <Section
       id="t-compare"
-      title="Antes × depois"
-      subtitle={better || worse ? `${better} melhor(es) · ${worse} pior(es) · ${rows.length - better - worse} sem mudança relevante` : "Sem mudança relevante entre os dois resultados."}
+      title={t("Antes × depois")}
+      subtitle={better || worse ? t("{better} melhor(es) · {worse} pior(es) · {v2} sem mudança relevante", { better, worse, v2: rows.length - better - worse }) : t("Sem mudança relevante entre os dois resultados.")}
       actions={
         <button type="button" className="btn btn--sm" onClick={onClear}>
-          <X size={14} aria-hidden /> Fechar comparação
+          <X size={14} aria-hidden />{" "}{t("Fechar comparação")}
         </button>
       }
     >
@@ -208,18 +209,18 @@ function Compare({ a, b, onClear }: { a: HistorySummary; b: HistorySummary; onCl
         <table className="table compare">
           <thead>
             <tr>
-              <th>Métrica</th>
+              <th>{t("Métrica")}</th>
               <th className="num">
-                <span className="compare__who">Antes</span>
+                <span className="compare__who">{t("Antes")}</span>
                 <span className="compare__name">{a.label || a.title}</span>
                 <span className="muted small">{dateTime(a.created_ms)}</span>
               </th>
               <th className="num">
-                <span className="compare__who">Depois</span>
+                <span className="compare__who">{t("Depois")}</span>
                 <span className="compare__name">{b.label || b.title}</span>
                 <span className="muted small">{dateTime(b.created_ms)}</span>
               </th>
-              <th className="num">Diferença</th>
+              <th className="num">{t("Diferença")}</th>
             </tr>
           </thead>
           <tbody>
@@ -229,7 +230,7 @@ function Compare({ a, b, onClear }: { a: HistorySummary; b: HistorySummary; onCl
                 <td className="num mono">{fmt(m, va)}</td>
                 <td className="num mono">{fmt(m, vb)}</td>
                 <td className={`num delta delta--${verdict ?? "none"}`}>
-                  {delta == null ? "—" : m.key === "alg" ? (verdict === "same" ? "igual" : vb ? "passou a ativo" : "desativado") : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${fmt({ ...m }, Math.abs(delta))}`}
+                  {delta == null ? "—" : m.key === "alg" ? (verdict === "same" ? t("igual") : vb ? t("passou a ativo") : t("desativado")) : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${fmt({ ...m }, Math.abs(delta))}`}
                   {(verdict === "better" || verdict === "worse") && <span className="delta__tag">{verdict === "better" ? "melhor" : "pior"}</span>}
                 </td>
               </tr>

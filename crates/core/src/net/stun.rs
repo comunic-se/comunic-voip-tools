@@ -4,6 +4,7 @@
 //! NAT "cone" (bom para VoIP); portas diferentes = NAT simétrico (exige keep-alive/rport e
 //! costuma causar áudio mudo com PABX na nuvem).
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::time::Duration;
@@ -93,7 +94,11 @@ pub fn nat_test() -> NatResult {
                 public: None,
                 endpoint_independent: None,
                 port_preserved: None,
-                finding: Finding::new(Level::NoData, "Teste de NAT indisponível", e.to_string()),
+                finding: Finding::new(
+                    Level::NoData,
+                    tr!("Teste de NAT indisponível", "NAT test unavailable", "NAT 测试不可用"),
+                    e.to_string(),
+                ),
             }
         }
     };
@@ -106,23 +111,23 @@ pub fn nat_test() -> NatResult {
     let finding = match independent {
         None if public.is_none() => Finding::new(
             Level::Warning,
-            "STUN sem resposta",
-            "UDP para servidores STUN não voltou: firewall bloqueando UDP de saída?",
+            tr!("STUN sem resposta", "STUN not answering", "STUN 无响应"),
+            tr!("UDP para servidores STUN não voltou: firewall bloqueando UDP de saída?", "UDP to STUN servers didn't come back: firewall blocking outgoing UDP?", "发往 STUN 服务器的 UDP 没有返回：防火墙阻断了 UDP 出站？"),
         )
-        .with_action("Libere UDP de saída (3478, 19302) e as portas SIP/RTP do provedor."),
-        None => Finding::new(Level::NoData, "Tipo de NAT inconclusivo", "Só um servidor STUN respondeu."),
+        .with_action(tr!("Libere UDP de saída (3478, 19302) e as portas SIP/RTP do provedor.", "Allow outgoing UDP (3478, 19302) and the provider's SIP/RTP ports.", "请放行 UDP 出站（3478、19302）以及服务商的 SIP/RTP 端口。")),
+        None => Finding::new(Level::NoData, tr!("Tipo de NAT inconclusivo", "NAT type inconclusive", "NAT 类型无法确定"), tr!("Só um servidor STUN respondeu.", "Only one STUN server answered.", "只有一个 STUN 服务器响应。")),
         Some(true) => Finding::new(
             Level::Ok,
-            "NAT cone (bom para VoIP)",
-            "O roteador mantém a mesma porta pública para destinos diferentes.",
+            tr!("NAT cone (bom para VoIP)", "Cone NAT (good for VoIP)", "锥形 NAT（适合 VoIP）"),
+            tr!("O roteador mantém a mesma porta pública para destinos diferentes.", "The router keeps the same public port for different destinations.", "路由器对不同目标保持相同的公网端口。"),
         ),
         Some(false) => Finding::new(
             Level::Warning,
-            "NAT simétrico",
-            "Cada destino recebe uma porta pública diferente; o áudio pode ficar mudo em um dos lados.",
+            tr!("NAT simétrico", "Symmetric NAT", "对称型 NAT"),
+            tr!("Cada destino recebe uma porta pública diferente; o áudio pode ficar mudo em um dos lados.", "Each destination gets a different public port; audio may be silent on one side.", "每个目标分配不同的公网端口；可能出现单向无声。"),
         )
         .with_action(
-            "Use keep-alive/rport no ramal e, se possível, PABX ou SBC na nuvem; evite depender de STUN.",
+            tr!("Use keep-alive/rport no ramal e, se possível, PABX ou SBC na nuvem; evite depender de STUN.", "Use keep-alive/rport on the extension and, if possible, a cloud PBX or SBC; avoid relying on STUN.", "在分机上使用保活/rport，并尽量使用云端 PBX 或 SBC；避免依赖 STUN。"),
         ),
     };
     NatResult { local, public, endpoint_independent: independent, port_preserved: preserved, finding }
@@ -175,10 +180,18 @@ pub fn udp_session_test(
         cancelled: false,
         finding: Finding::new(
             Level::NoData,
-            "Sessão UDP não medida",
-            "Nenhum servidor STUN respondeu: saída UDP bloqueada ou sem internet.",
+            tr!("Sessão UDP não medida", "UDP session not measured", "未测量 UDP 会话"),
+            tr!(
+                "Nenhum servidor STUN respondeu: saída UDP bloqueada ou sem internet.",
+                "No STUN server answered: outgoing UDP blocked or no internet.",
+                "没有 STUN 服务器响应：UDP 出站被阻断或无互联网。"
+            ),
         )
-        .with_action("Libere a saída UDP (ao menos 3478 e 19302) e repita."),
+        .with_action(tr!(
+            "Libere a saída UDP (ao menos 3478 e 19302) e repita.",
+            "Allow outgoing UDP (at least 3478 and 19302) and try again.",
+            "请放行 UDP 出站（至少 3478 和 19302）后重试。"
+        )),
     };
     let Ok(sock) = UdpSocket::bind("0.0.0.0:0") else { return r };
     let _ = sock.set_read_timeout(Some(Duration::from_secs(2)));
@@ -224,28 +237,42 @@ pub fn udp_session_test(
             let ka = (lo.max(15) / 2).clamp(10, 30);
             Finding::new(
                 Level::Warning,
-                format!("O roteador fecha a sessão UDP entre {lo} e {e} s"),
-                format!("Depois de {e} s sem tráfego o IP:porta público mudou. Se o ramal ficar esse tempo calado, o PABX deixa de alcançá-lo: chamadas não chegam ou o áudio cai."),
+                trf!("O roteador fecha a sessão UDP entre {lo} e {e} s", "The router closes the UDP session between {lo} and {e} s", "路由器在 {lo} 到 {e} 秒之间关闭 UDP 会话"),
+                trf!("Depois de {e} s sem tráfego o IP:porta público mudou. Se o ramal ficar esse tempo calado, o PABX deixa de alcançá-lo: chamadas não chegam ou o áudio cai.", "After {e} s without traffic the public IP:port changed. If the extension stays silent that long, the PBX can no longer reach it: calls don't arrive or audio drops.", "无流量 {e} 秒后公网 IP:端口发生了变化。如果分机静默这么久，PBX 将无法再访问它：来电无法到达或音频中断。"),
             )
-            .with_action(format!("Configure keep-alive NAT de {ka} s nos telefones (ou registro a cada {} s), ou aumente o timeout UDP do roteador.", lo.max(20)))
+            .with_action(trf!("Configure keep-alive NAT de {ka} s nos telefones (ou registro a cada {} s), ou aumente o timeout UDP do roteador.", "Set NAT keep-alive to {ka} s on the phones (or registration every {} s), or increase the router's UDP timeout.", "在电话上将 NAT 保活设为 {ka} 秒（或每 {} 秒注册一次），或增大路由器的 UDP 超时。", lo.max(20)))
         }
         (Some(k), None) if r.cancelled => Finding::new(
             Level::Ok,
-            format!("Sessão UDP mantida por pelo menos {k} s"),
-            "Teste interrompido antes do fim.",
+            trf!(
+                "Sessão UDP mantida por pelo menos {k} s",
+                "UDP session kept for at least {k} s",
+                "UDP 会话至少保持了 {k} 秒"
+            ),
+            tr!("Teste interrompido antes do fim.", "Test stopped before the end.", "测试在结束前被中断。"),
         ),
         (Some(k), None) => Finding::new(
             Level::Ok,
-            format!("Sessão UDP mantida por {k} s ou mais"),
-            "O roteador segura a porta aberta tempo suficiente para os keep-alives normais (15–30 s).",
+            trf!(
+                "Sessão UDP mantida por {k} s ou mais",
+                "UDP session kept for {k} s or more",
+                "UDP 会话保持了 {k} 秒或更长"
+            ),
+            tr!(
+                "O roteador segura a porta aberta tempo suficiente para os keep-alives normais (15–30 s).",
+                "The router holds the port open long enough for normal keep-alives (15–30 s).",
+                "路由器保持端口开放的时间足够常规保活（15–30 秒）使用。"
+            ),
         ),
-        (None, None) if r.cancelled => {
-            Finding::new(Level::NoData, "Teste interrompido", "Nenhuma espera foi concluída.")
-        }
+        (None, None) if r.cancelled => Finding::new(
+            Level::NoData,
+            tr!("Teste interrompido", "Test stopped", "测试已中断"),
+            tr!("Nenhuma espera foi concluída.", "No wait was completed.", "没有完成任何一次等待。"),
+        ),
         (None, None) => r.finding.clone(),
     };
     if r.port_preserved && r.expired_s.is_none() && r.kept_s.is_some() {
-        r.finding.detail.push_str(" Obs.: este roteador mantém a mesma porta na internet, então uma sessão que caiu e foi recriada pode não aparecer.");
+        r.finding.detail.push_str(tr!(" Obs.: este roteador mantém a mesma porta na internet, então uma sessão que caiu e foi recriada pode não aparecer.", " Note: this router keeps the same port on the internet, so a session that dropped and was recreated may not show up.", " 注意：此路由器在互联网上保持相同端口，因此断开后重建的会话可能不会被发现。"));
     }
     r
 }

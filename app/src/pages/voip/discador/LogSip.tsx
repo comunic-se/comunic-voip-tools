@@ -3,6 +3,7 @@ import { Copy, Trash2, X } from "lucide-react";
 import { errorText } from "../../../lib/core";
 import { notify, phone, type AccountView, type TraceLine } from "../../../lib/phone";
 import { Ladder } from "../Registro";
+import { t } from "../../../i18n";
 
 /** Troca de mensagens SIP de uma conta (as últimas 500), atualizada ao vivo. */
 export function LogSip({ account, accounts, onClose }: { account: string; accounts: AccountView[]; onClose: () => void }) {
@@ -38,19 +39,19 @@ export function LogSip({ account, accounts, onClose }: { account: string; accoun
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={`Log SIP de ${label}`} onClick={(e) => e.stopPropagation()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={t("Log SIP de {label}", { label })} onClick={(e) => e.stopPropagation()}>
         <header className="drawer__head">
           <div>
-            <span className="muted">Log SIP — o que o discador e o PABX trocaram</span>
+            <span className="muted">{t("Log SIP — o que o discador e o PABX trocaram")}</span>
             <h2 className="display-23">{label}</h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t("Fechar")}>
             <X size={18} aria-hidden />
           </button>
         </header>
         <div className="toolbar">
           {accounts.length > 1 && (
-            <select className="input input--sm" value={acc} onChange={(e) => setAcc(e.target.value)} aria-label="Conta">
+            <select className="input input--sm" value={acc} onChange={(e) => setAcc(e.target.value)} aria-label={t("Conta")}>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.label}
@@ -59,7 +60,7 @@ export function LogSip({ account, accounts, onClose }: { account: string; accoun
             </select>
           )}
           <label className="check">
-            <input type="checkbox" checked={paused} onChange={(e) => setPaused(e.target.checked)} /> Pausar
+            <input type="checkbox" checked={paused} onChange={(e) => setPaused(e.target.checked)} />{" "}{t("Pausar")}
           </label>
           <button
             type="button"
@@ -67,18 +68,18 @@ export function LogSip({ account, accounts, onClose }: { account: string; accoun
             onClick={() =>
               navigator.clipboard
                 .writeText(lines.map((l) => `--- ${new Date(l.t).toISOString()} ${l.dir === "out" ? "ENVIADO" : "RECEBIDO"}\n${l.raw}`).join("\n"))
-                .then(() => notify("info", "Log copiado."))
+                .then(() => notify("info", t("Log copiado.")))
                 .catch((e) => notify("error", errorText(e)))
             }
             disabled={!lines.length}
           >
-            <Copy size={15} aria-hidden /> Copiar tudo
+            <Copy size={15} aria-hidden />{" "}{t("Copiar tudo")}
           </button>
           <button type="button" className="btn" onClick={() => phone.clearTrace(acc).then(() => setLines([]))} disabled={!lines.length}>
-            <Trash2 size={15} aria-hidden /> Limpar
+            <Trash2 size={15} aria-hidden />{" "}{t("Limpar")}
           </button>
         </div>
-        {lines.length === 0 ? <p className="muted">Nenhuma mensagem ainda.</p> : <Ladder lines={ladder} base={t0} />}
+        {lines.length === 0 ? <p className="muted">{t("Nenhuma mensagem ainda.")}</p> : <Ladder lines={ladder} base={t0} />}
       </aside>
     </div>
   );

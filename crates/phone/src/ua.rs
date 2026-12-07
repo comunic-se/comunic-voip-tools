@@ -2,6 +2,7 @@
 //! transferência (cega e assistida) e recepção de transferências. Uma thread por conta é dona
 //! da conexão com o PABX; a interface manda comandos por canal.
 
+use comunic_core::{tr, trf};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Arc;
@@ -205,7 +206,10 @@ impl Worker {
             discovery_at: None,
             suggestion: None,
         };
-        w.publish_account("connecting", "Conectando ao PABX…");
+        w.publish_account(
+            "connecting",
+            tr!("Conectando ao PABX…", "Connecting to the PBX…", "正在连接 PBX…"),
+        );
         w.main_loop();
     }
 
@@ -246,13 +250,17 @@ impl Worker {
                     Some((m, raw)) => self.incoming(m, &raw),
                     None => {
                         if !conn.alive() {
-                            self.lost_connection("o PABX fechou a conexão");
+                            self.lost_connection(tr!(
+                                "o PABX fechou a conexão",
+                                "the PBX closed the connection",
+                                "PBX 关闭了连接"
+                            ));
                         } else if conn.refused {
                             // ICMP "porta inalcançável": nada escuta SIP nessa porta do PABX
                             let at = self.address.clone().unwrap_or_default();
                             self.not_reachable();
-                            self.lost_connection(&format!(
-                                "nada responde SIP em {at} (porta fechada no PABX ou porta errada na conta)"
+                            self.lost_connection(&trf!(
+                                "nada responde SIP em {at} (porta fechada no PABX ou porta errada na conta)", "nothing answers SIP at {at} (port closed on the PBX or wrong port in the account)", "{at} 上没有任何 SIP 响应（PBX 端口已关闭或账户中端口错误）"
                             ));
                         }
                         break;
@@ -283,8 +291,8 @@ impl Worker {
                     if !t.verified {
                         self.shared.notice(
                             "warning",
-                            &format!(
-                                "{}: certificado TLS do PABX não confere ({}). A chamada continua cifrada, mas confira o certificado.",
+                            &trf!(
+                                "{}: certificado TLS do PABX não confere ({}). A chamada continua cifrada, mas confira o certificado.", "{}: the PBX TLS certificate doesn't match ({}). The call is still encrypted, but check the certificate.", "{}：PBX 的 TLS 证书不匹配（{}）。通话仍然加密，但请检查证书。",
                                 self.cfg.title(),
                                 t.error.clone().unwrap_or_default()
                             ),
@@ -298,7 +306,14 @@ impl Worker {
                 if self.cfg.register {
                     self.register(self.cfg.expires.clamp(60, 3600));
                 } else {
-                    self.publish_account("no_register", "Sem registro: só faz chamadas");
+                    self.publish_account(
+                        "no_register",
+                        tr!(
+                            "Sem registro: só faz chamadas",
+                            "Not registered: outgoing calls only",
+                            "未注册：仅可拨出"
+                        ),
+                    );
                 }
             }
             Err(e) => {
@@ -306,10 +321,17 @@ impl Worker {
                 let secs = (10u64 << self.connect_fails.min(5)).min(300);
                 self.connect_at = Instant::now() + Duration::from_secs(secs);
                 // DNS que não resolve não é porta errada; recusa/sem resposta pode ser
-                if !e.contains("DNS") && !e.contains("Informe") {
+                if !e.contains("DNS") && !e.contains(tr!("Informe", "Enter", "请填写")) {
                     self.not_reachable();
                 }
-                self.publish_account("failed", &format!("{e} — nova tentativa em {secs} s"));
+                self.publish_account(
+                    "failed",
+                    &trf!(
+                        "{e} — nova tentativa em {secs} s",
+                        "{e} — retrying in {secs} s",
+                        "{e} — {secs} 秒后重试"
+                    ),
+                );
             }
         }
     }
@@ -359,8 +381,8 @@ impl Worker {
         if let Some(b) = best {
             self.shared.notice(
                 "warning",
-                &format!(
-                    "{}: o PABX não responde em {}/{}, mas respondeu SIP em {}/{}{}. A porta pode ter mudado no PABX — use o botão \"Usar porta {}\" na conta.",
+                &trf!(
+                    "{}: o PABX não responde em {}/{}, mas respondeu SIP em {}/{}{}. A porta pode ter mudado no PABX — use o botão \"Usar porta {}\" na conta.", "{}: the PBX doesn't answer on {}/{}, but it answered SIP on {}/{}{}. The port may have changed on the PBX — use the \"Use port {}\" button on the account.", "{}：PBX 在 {}/{} 无响应，但在 {}/{}{} 响应了 SIP。PBX 上的端口可能已更改 —— 请使用账户上的“使用端口 {}”按钮。",
                     self.cfg.title(),
                     port_now,
                     self.cfg.transport.name(),
@@ -370,8 +392,10 @@ impl Worker {
                     b.port
                 ),
             );
-            let detail = format!(
+            let detail = trf!(
                 "nada responde SIP em {}/{} — o PABX respondeu em {}/{}",
+                "nothing answers SIP on {}/{} — the PBX answered on {}/{}",
+                "{}/{} 上没有 SIP 响应 —— PBX 在 {}/{} 响应",
                 port_now,
                 self.cfg.transport.name(),
                 b.port,
@@ -390,7 +414,14 @@ impl Worker {
         self.connect_fails += 1;
         let secs = (5u64 << self.connect_fails.min(5)).min(120);
         self.connect_at = Instant::now() + Duration::from_secs(secs);
-        self.publish_account("failed", &format!("{why} — reconectando em {secs} s"));
+        self.publish_account(
+            "failed",
+            &trf!(
+                "{why} — reconectando em {secs} s",
+                "{why} — reconnecting in {secs} s",
+                "{why} — {secs} 秒后重新连接"
+            ),
+        );
     }
 
     fn local(&self) -> SocketAddr {
@@ -457,7 +488,7 @@ impl Worker {
             .h("Allow", ALLOW)
             .h("Supported", SUPPORTED);
         if expires > 0 && !self.reg.registered {
-            self.publish_account("registering", "Registrando…");
+            self.publish_account("registering", tr!("Registrando…", "Registering…", "注册中…"));
         }
         let cid = self.reg.call_id.clone();
         let cseq = self.reg.cseq;
@@ -508,13 +539,16 @@ impl Worker {
                 let refresh =
                     (granted as u64 * 85 / 100).max(granted.saturating_sub(60).max(20) as u64 / 2).max(15);
                 self.reg.refresh_at = Some(Instant::now() + Duration::from_secs(refresh));
-                let detail = format!(
+                let detail = trf!(
                     "Registrado em {} ({}) — validade {} s{}",
+                    "Registered on {} ({}) — expiry {} s{}",
+                    "已注册到 {}（{}）— 有效期 {} 秒{}",
                     self.server_host,
                     self.address.clone().unwrap_or_else(|| self.cfg.transport.name().into()),
                     granted,
                     match self.public {
-                        Some(p) => format!(" · NAT: PABX vê {p}"),
+                        Some(p) =>
+                            trf!(" · NAT: PABX vê {p}", " · NAT: PBX sees {p}", " · NAT：PBX 看到 {p}"),
                         None => String::new(),
                     }
                 );
@@ -532,7 +566,7 @@ impl Worker {
                     self.reg.registered = false;
                     self.publish_account(
                         "failed",
-                        "Senha recusada pelo PABX. Corrija a senha da conta — o discador parou de tentar para o PABX não bloquear este IP.",
+                        tr!("Senha recusada pelo PABX. Corrija a senha da conta — o discador parou de tentar para o PABX não bloquear este IP.", "Password refused by the PBX. Fix the account password — the softphone stopped trying so the PBX doesn't block this IP.", "密码被 PBX 拒绝。请修改账户密码 —— 软电话已停止重试，以免 PBX 封锁此 IP。"),
                     );
                     return;
                 }
@@ -552,15 +586,23 @@ impl Worker {
                 self.reg.retry_at = Some(Instant::now() + Duration::from_secs(secs));
                 let why = match code {
                     403 => {
-                        "registro proibido (403): ramal desativado, IP não permitido ou User-Agent bloqueado"
+                        tr!("registro proibido (403): ramal desativado, IP não permitido ou User-Agent bloqueado", "registration forbidden (403): extension disabled, IP not allowed or User-Agent blocked", "注册被禁止（403）：分机已停用、IP 不被允许或 User-Agent 被屏蔽")
                     }
-                    404 => "ramal não encontrado (404): confira o número e o domínio",
-                    _ => "o PABX recusou o registro",
+                    404 => tr!(
+                        "ramal não encontrado (404): confira o número e o domínio",
+                        "extension not found (404): check the number and the domain",
+                        "未找到分机（404）：请检查号码和域"
+                    ),
+                    _ => {
+                        tr!("o PABX recusou o registro", "the PBX refused the registration", "PBX 拒绝了注册")
+                    }
                 };
                 self.publish_account(
                     "failed",
-                    &format!(
+                    &trf!(
                         "{why} — {} · nova tentativa em {secs} s",
+                        "{why} — {} · retrying in {secs} s",
+                        "{why} — {} · {secs} 秒后重试",
                         m.start_line.trim_start_matches("SIP/2.0 ")
                     ),
                 );
@@ -585,11 +627,11 @@ impl Worker {
         self.trace("out", raw);
         let r = match self.conn.as_mut() {
             Some(c) => c.send(raw),
-            None => Err("sem conexão".into()),
+            None => Err(tr!("sem conexão", "no connection", "无连接").into()),
         };
         if let Err(e) = r {
             if self.conn.is_some() {
-                self.lost_connection(&format!("falha ao enviar: {e}"));
+                self.lost_connection(&trf!("falha ao enviar: {e}", "send failed: {e}", "发送失败：{e}"));
             }
         }
     }
@@ -715,7 +757,14 @@ impl Worker {
             if let Some(c) = self.calls.iter_mut().find(|c| c.id == id) {
                 c.ok_retx = None;
             }
-            self.bye(&id, "o PABX não confirmou o atendimento (sem ACK)");
+            self.bye(
+                &id,
+                tr!(
+                    "o PABX não confirmou o atendimento (sem ACK)",
+                    "the PBX did not confirm the answer (no ACK)",
+                    "PBX 未确认接听（无 ACK）"
+                ),
+            );
         }
         // re-INVITE adiado (491), BYE da consulta após transferência assistida
         let retry: Vec<String> = self
@@ -764,7 +813,11 @@ impl Worker {
                     self.ended.push((self.calls[i].call_id.clone(), resp, Instant::now()));
                 }
             }
-            self.end(&id, "ninguém atendeu em 3 minutos", "perdida");
+            self.end(
+                &id,
+                tr!("ninguém atendeu em 3 minutos", "nobody answered within 3 minutes", "3 分钟内无人接听"),
+                "perdida",
+            );
         }
         // alteração da conta guardada durante a chamada
         if self.calls.is_empty() {
@@ -785,11 +838,19 @@ impl Worker {
                 self.not_reachable();
                 self.publish_account(
                     "failed",
-                    &format!("o PABX não respondeu ao registro em {at} — nova tentativa em {secs} s"),
+                    &trf!(
+                        "o PABX não respondeu ao registro em {at} — nova tentativa em {secs} s",
+                        "the PBX did not answer the registration at {at} — retrying in {secs} s",
+                        "PBX 未响应 {at} 上的注册 — {secs} 秒后重试"
+                    ),
                 );
                 // reconecta resolvendo de novo (pega mudança de IP/porta no DNS/SRV)
                 if self.conn.is_some() {
-                    self.lost_connection(&format!("o PABX não respondeu ao registro em {at}"));
+                    self.lost_connection(&trf!(
+                        "o PABX não respondeu ao registro em {at}",
+                        "the PBX did not answer the registration at {at}",
+                        "PBX 未响应 {at} 上的注册"
+                    ));
                 }
             }
             "INVITE" => {
@@ -800,7 +861,11 @@ impl Worker {
                         .find(|c| c.id == id)
                         .is_some_and(|c| c.state != CallState::Connected);
                     if initial {
-                        self.end(&id, "sem resposta do PABX", "falhou");
+                        self.end(
+                            &id,
+                            tr!("sem resposta do PABX", "no answer from the PBX", "PBX 无响应"),
+                            "falhou",
+                        );
                     } else if let Some(c) = self.calls.iter_mut().find(|c| c.id == id) {
                         c.reinvite_cseq = None;
                     }
@@ -808,7 +873,14 @@ impl Worker {
             }
             "REFER" => {
                 if let Some(id) = self.call_by_cid(&t.call_id).map(|c| c.id.clone()) {
-                    self.transfer_failed(&id, "o PABX não respondeu à transferência");
+                    self.transfer_failed(
+                        &id,
+                        tr!(
+                            "o PABX não respondeu à transferência",
+                            "the PBX did not answer the transfer",
+                            "PBX 未响应转接"
+                        ),
+                    );
                 }
             }
             _ => {}
@@ -984,7 +1056,8 @@ impl Worker {
                 if self.calls[i].media.is_some() {
                     Ok(())
                 } else {
-                    Err("o PABX atendeu sem SDP".to_string())
+                    Err(tr!("o PABX atendeu sem SDP", "the PBX answered without SDP", "PBX 接听时没有 SDP")
+                        .to_string())
                 }
             } else {
                 self.start_media_from_answer(id, &m.body)
@@ -1013,7 +1086,15 @@ impl Worker {
                 }
                 return;
             }
-            self.end(id, "autenticação recusada (senha do ramal)", "falhou");
+            self.end(
+                id,
+                tr!(
+                    "autenticação recusada (senha do ramal)",
+                    "authentication refused (extension password)",
+                    "认证被拒绝（分机密码）"
+                ),
+                "falhou",
+            );
             return;
         }
         if (300..400).contains(&code) && !self.calls[i].redirected {
@@ -1066,7 +1147,7 @@ impl Worker {
         self.publish(id);
         if let Some(r) = replaces {
             self.set_result(&r, "transferida");
-            self.bye(&r, "substituída (transferência)");
+            self.bye(&r, tr!("substituída (transferência)", "replaced (transfer)", "已被替换（转接）"));
         }
         if let Some(orig) = refer_from {
             self.notify_refer(&orig, "SIP/2.0 200 OK", true);
@@ -1114,17 +1195,34 @@ impl Worker {
             return;
         }
         if code == 481 || code == 408 {
-            self.end(id, "a chamada não existe mais no PABX", "atendida");
+            self.end(
+                id,
+                tr!(
+                    "a chamada não existe mais no PABX",
+                    "the call no longer exists on the PBX",
+                    "该通话在 PBX 上已不存在"
+                ),
+                "atendida",
+            );
             return;
         }
         c.want_hold = c.local_hold;
         if let Some(s) = &c.media {
             s.audible.store(!c.local_hold, std::sync::atomic::Ordering::Relaxed);
         }
-        let what = if c.local_hold { "retomar" } else { "colocar em espera" };
+        let what = if c.local_hold {
+            tr!("retomar", "resume", "恢复")
+        } else {
+            tr!("colocar em espera", "put on hold", "保持")
+        };
         self.shared.notice(
             "warning",
-            &format!("Não foi possível {what} a chamada: {}", m.start_line.trim_start_matches("SIP/2.0 ")),
+            &trf!(
+                "Não foi possível {what} a chamada: {}",
+                "Could not {what} the call: {}",
+                "无法{what}通话：{}",
+                m.start_line.trim_start_matches("SIP/2.0 ")
+            ),
         );
         self.publish(id);
     }
@@ -1149,7 +1247,12 @@ impl Worker {
         }
         if (200..300).contains(&code) {
             if let Some(c) = self.calls.iter_mut().find(|c| c.id == id) {
-                c.transfer = Some(format!("{} — aceita pelo PABX", c.transfer.clone().unwrap_or_default()));
+                c.transfer = Some(trf!(
+                    "{} — aceita pelo PABX",
+                    "{} — accepted by the PBX",
+                    "{} — PBX 已接受",
+                    c.transfer.clone().unwrap_or_default()
+                ));
             }
             self.publish(id);
             return;
@@ -1178,8 +1281,14 @@ impl Worker {
             }
             self.publish(&o);
         }
-        self.shared
-            .notice("error", &format!("Transferência não concluída: {why}. A chamada continua com você."));
+        self.shared.notice(
+            "error",
+            &trf!(
+                "Transferência não concluída: {why}. A chamada continua com você.",
+                "Transfer not completed: {why}. The call stays with you.",
+                "转接未完成：{why}。通话仍由你保持。"
+            ),
+        );
         self.publish(id);
     }
 
@@ -1235,8 +1344,17 @@ impl Worker {
                     } else {
                         m.get("reason")
                             .and_then(|r| sm::param(r, "text"))
-                            .map(|t| format!("desligada pelo outro lado ({t})"))
-                            .unwrap_or_else(|| "desligada pelo outro lado".into())
+                            .map(|t| {
+                                trf!(
+                                    "desligada pelo outro lado ({t})",
+                                    "hung up by the other side ({t})",
+                                    "对方挂断（{t}）"
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                tr!("desligada pelo outro lado", "hung up by the other side", "对方挂断")
+                                    .into()
+                            })
                     };
                     let result =
                         self.calls.iter().find(|c| c.id == id).map(|c| c.result).unwrap_or("atendida");
@@ -1259,9 +1377,16 @@ impl Worker {
                             r.contains("cause=200") || r.to_lowercase().contains("answered")
                         });
                         let (why, res) = if answered_elsewhere {
-                            ("atendida em outro aparelho", "atendida_outro")
+                            (
+                                tr!(
+                                    "atendida em outro aparelho",
+                                    "answered on another device",
+                                    "已在其他设备接听"
+                                ),
+                                "atendida_outro",
+                            )
                         } else {
-                            ("o chamador desistiu", "perdida")
+                            (tr!("o chamador desistiu", "the caller gave up", "来电方已放弃"), "perdida")
                         };
                         self.end(&id, why, res);
                     }
@@ -1323,7 +1448,15 @@ impl Worker {
                 self.send(&r);
                 if method == "MESSAGE" && !m.body.trim().is_empty() {
                     let from = m.get("from").map(sm::uri_of).map(|u| sm::user_of(&u)).unwrap_or_default();
-                    self.shared.notice("info", &format!("Mensagem de {from}: {}", m.body.trim()));
+                    self.shared.notice(
+                        "info",
+                        &trf!(
+                            "Mensagem de {from}: {}",
+                            "Message from {from}: {}",
+                            "来自 {from} 的消息：{}",
+                            m.body.trim()
+                        ),
+                    );
                 }
             }
             _ => {
@@ -1401,14 +1534,29 @@ impl Worker {
 
     /// Lê uma resposta SDP (da nossa oferta) e liga/atualiza a mídia.
     fn start_media_from_answer(&mut self, id: &str, body: &str) -> Result<(), String> {
-        let i = self.idx(id).ok_or("chamada não existe")?;
-        let sdp = Sdp::parse(body).ok_or("SDP inválido")?;
-        let media = sdp.audio.as_ref().ok_or("o outro lado não mandou áudio no SDP")?;
-        let neg = sdp::negotiate(media, &self.cfg.codecs(), true)
-            .ok_or("nenhum codec em comum (G.722/G.711)".to_string())?;
+        let i = self.idx(id).ok_or(tr!("chamada não existe", "call does not exist", "通话不存在"))?;
+        let sdp = Sdp::parse(body).ok_or(tr!("SDP inválido", "invalid SDP", "SDP 无效"))?;
+        let media = sdp.audio.as_ref().ok_or(tr!(
+            "o outro lado não mandou áudio no SDP",
+            "the other side didn't send audio in the SDP",
+            "对方的 SDP 中没有音频"
+        ))?;
+        let neg = sdp::negotiate(media, &self.cfg.codecs(), true).ok_or(
+            tr!(
+                "nenhum codec em comum (G.722/G.711)",
+                "no codec in common (G.722/G.711)",
+                "没有共同的编解码器（G.722/G.711）"
+            )
+            .to_string(),
+        )?;
         let srtp_on = neg.remote_crypto.is_some() && self.calls[i].lm.key.is_some();
         if self.cfg.srtp == SrtpMode::Required && !srtp_on {
-            return Err("o PABX não aceitou SRTP (a conta exige áudio cifrado)".into());
+            return Err(tr!(
+                "o PABX não aceitou SRTP (a conta exige áudio cifrado)",
+                "the PBX did not accept SRTP (the account requires encrypted audio)",
+                "PBX 不接受 SRTP（该账户要求加密音频）"
+            )
+            .into());
         }
         let ours = Direction::answer(media.direction, Direction::SendRecv);
         self.apply_media(id, &sdp, neg, ours, srtp_on)
@@ -1422,7 +1570,7 @@ impl Worker {
         ours: Direction,
         srtp_on: bool,
     ) -> Result<(), String> {
-        let i = self.idx(id).ok_or("chamada não existe")?;
+        let i = self.idx(id).ok_or(tr!("chamada não existe", "call does not exist", "通话不存在"))?;
         let media = sdp.audio.clone().unwrap_or_default();
         let ip = sdp.media_ip().unwrap_or(IpAddr::from([0, 0, 0, 0]));
         let remote = SocketAddr::new(ip, media.port);
@@ -1438,7 +1586,11 @@ impl Worker {
         if let Some(s) = &c.media {
             s.update(remote, remote_rtcp, neg.clone(), ours);
         } else {
-            let ports = c.ports.take().ok_or("portas RTP já usadas")?;
+            let ports = c.ports.take().ok_or(tr!(
+                "portas RTP já usadas",
+                "RTP ports already used",
+                "RTP 端口已被占用"
+            ))?;
             let s = MediaStream::start(
                 ports,
                 StartParams {
@@ -1560,7 +1712,16 @@ impl Worker {
 
     fn dial(&mut self, id: &str, target: &str, extra: Vec<(String, String)>, refer_from: Option<String>) {
         if self.conn.is_none() {
-            self.shared.call_failed(&self.cfg, id, target, "sem conexão com o PABX desta conta");
+            self.shared.call_failed(
+                &self.cfg,
+                id,
+                target,
+                tr!(
+                    "sem conexão com o PABX desta conta",
+                    "no connection to this account's PBX",
+                    "未连接到此账户的 PBX"
+                ),
+            );
             return;
         }
         let uri = self.target_uri(target);
@@ -1621,11 +1782,25 @@ impl Worker {
             w.shared.history_missed(&w.cfg, &number, name.clone(), why, result);
         };
         if self.cfg.dnd {
-            reject(self, 486, "recusada: não perturbe", "recusada");
+            reject(
+                self,
+                486,
+                tr!("recusada: não perturbe", "declined: do not disturb", "已拒接：免打扰"),
+                "recusada",
+            );
             return;
         }
         if busy && !cfgp.call_waiting {
-            reject(self, 486, "recusada: em outra chamada (chamada em espera desligada)", "recusada");
+            reject(
+                self,
+                486,
+                tr!(
+                    "recusada: em outra chamada (chamada em espera desligada)",
+                    "declined: on another call (call waiting off)",
+                    "已拒接：正在通话中（呼叫等待已关闭）"
+                ),
+                "recusada",
+            );
             return;
         }
         let offer = if m.body.trim().is_empty() { None } else { Sdp::parse(&m.body) };
@@ -1637,9 +1812,17 @@ impl Worker {
                 let resp = sm::response(m, 488, Some(&tag()), &[], None);
                 self.send(&resp);
                 let why = if secure_needed {
-                    "recusada: chamada sem SRTP"
+                    tr!(
+                        "recusada: chamada sem SRTP",
+                        "declined: call without SRTP",
+                        "已拒接：通话未使用 SRTP"
+                    )
                 } else {
-                    "recusada: nenhum codec em comum"
+                    tr!(
+                        "recusada: nenhum codec em comum",
+                        "declined: no codec in common",
+                        "已拒接：没有共同的编解码器"
+                    )
                 };
                 self.shared.history_missed(&self.cfg, &number, name, why, "falhou");
                 return;
@@ -1938,10 +2121,10 @@ impl Worker {
                 self.cancel(id);
                 let t = format!("call:{id}");
                 self.shared.engine.tone(&t, None, None);
-                self.end(id, "cancelada por você", "cancelada");
+                self.end(id, tr!("cancelada por você", "cancelled by you", "已由你取消"), "cancelada");
             }
             CallState::Incoming => self.reject(id, 486),
-            CallState::Connected => self.bye(id, "desligada por você"),
+            CallState::Connected => self.bye(id, tr!("desligada por você", "hung up by you", "已由你挂断")),
             CallState::Ended => {}
         }
     }
@@ -1957,7 +2140,7 @@ impl Worker {
             self.send(&resp);
             self.ended.push((self.calls[i].call_id.clone(), resp, Instant::now()));
         }
-        self.end(id, "recusada por você", "recusada");
+        self.end(id, tr!("recusada por você", "declined by you", "已由你拒接"), "recusada");
     }
 
     fn set_result(&mut self, id: &str, r: &'static str) {
@@ -2040,11 +2223,19 @@ impl Worker {
     fn transfer(&mut self, id: &str, target: &str) {
         let Some(i) = self.idx(id) else { return };
         if self.calls[i].state != CallState::Connected {
-            self.shared.notice("warning", "Só dá para transferir uma chamada atendida.");
+            self.shared.notice(
+                "warning",
+                tr!(
+                    "Só dá para transferir uma chamada atendida.",
+                    "Only an answered call can be transferred.",
+                    "只能转接已接通的通话。"
+                ),
+            );
             return;
         }
         let uri = self.target_uri(target);
-        self.calls[i].transfer = Some(format!("Transferindo para {}", sm::user_of(&uri)));
+        self.calls[i].transfer =
+            Some(trf!("Transferindo para {}", "Transferring to {}", "正在转接至 {}", sm::user_of(&uri)));
         self.send_refer(id, &format!("<{uri}>"));
     }
 
@@ -2052,14 +2243,24 @@ impl Worker {
         let (Some(a), Some(b)) = (self.idx(id), self.idx(with)) else {
             self.shared.notice(
                 "warning",
-                "Transferência assistida: as duas chamadas precisam estar na mesma conta.",
+                tr!(
+                    "Transferência assistida: as duas chamadas precisam estar na mesma conta.",
+                    "Attended transfer: both calls must be on the same account.",
+                    "协商转接：两路通话必须属于同一账户。"
+                ),
             );
             return;
         };
         let cb = &self.calls[b];
         if cb.state != CallState::Connected || self.calls[a].state != CallState::Connected {
-            self.shared
-                .notice("warning", "Transferência assistida: as duas chamadas precisam estar atendidas.");
+            self.shared.notice(
+                "warning",
+                tr!(
+                    "Transferência assistida: as duas chamadas precisam estar atendidas.",
+                    "Attended transfer: both calls must be answered.",
+                    "协商转接：两路通话都必须已接通。"
+                ),
+            );
             return;
         }
         let rep = sm::replaces_param(
@@ -2072,8 +2273,13 @@ impl Worker {
         let who = cb.name.clone().unwrap_or_else(|| cb.number.clone());
         let with_id = cb.id.clone();
         let from_who = self.calls[a].name.clone().unwrap_or_else(|| self.calls[a].number.clone());
-        self.calls[b].transfer = Some(format!("Recebendo {from_who} (transferência)"));
-        self.calls[a].transfer = Some(format!("Transferindo para {who}"));
+        self.calls[b].transfer = Some(trf!(
+            "Recebendo {from_who} (transferência)",
+            "Receiving {from_who} (transfer)",
+            "正在接收 {from_who}（转接）"
+        ));
+        self.calls[a].transfer =
+            Some(trf!("Transferindo para {who}", "Transferring to {who}", "正在转接至 {who}"));
         self.calls[a].bye_after = Some((with_id.clone(), Instant::now() + Duration::from_secs(6)));
         self.send_refer(id, &format!("<{uri}?Replaces={rep}>"));
         self.publish(&with_id);
@@ -2110,7 +2316,12 @@ impl Worker {
         } else {
             self.transfer_failed(
                 id,
-                &format!("o destino não atendeu ({})", frag.trim_start_matches("SIP/2.0 ")),
+                &trf!(
+                    "o destino não atendeu ({})",
+                    "the target didn't answer ({})",
+                    "目标未接听（{}）",
+                    frag.trim_start_matches("SIP/2.0 ")
+                ),
             );
         }
     }
@@ -2134,7 +2345,15 @@ impl Worker {
             extra.push(("Referred-By".to_string(), rb.to_string()));
         }
         let new_id = self.shared.next_call_id();
-        self.shared.notice("info", &format!("Você foi transferido para {}", sm::user_of(&uri)));
+        self.shared.notice(
+            "info",
+            &trf!(
+                "Você foi transferido para {}",
+                "You were transferred to {}",
+                "你已被转接至 {}",
+                sm::user_of(&uri)
+            ),
+        );
         // a chamada original fica em espera até o destino atender
         self.hold(id, true);
         self.dial(&new_id, &uri, extra, Some(id.to_string()));
@@ -2247,18 +2466,28 @@ impl Worker {
         let (s, d) = if self.reg.registered {
             (
                 "registered",
-                format!(
+                trf!(
                     "Registrado em {} ({})",
+                    "Registered on {} ({})",
+                    "已注册到 {}（{}）",
                     self.server_host,
                     self.address.clone().unwrap_or_else(|| self.cfg.transport.name().into())
                 ),
             )
         } else if self.conn.is_none() {
-            ("connecting", "Conectando ao PABX…".to_string())
+            ("connecting", tr!("Conectando ao PABX…", "Connecting to the PBX…", "正在连接 PBX…").to_string())
         } else if !self.cfg.register {
-            ("no_register", "Sem registro: só faz chamadas".to_string())
+            (
+                "no_register",
+                tr!(
+                    "Sem registro: só faz chamadas",
+                    "Not registered: outgoing calls only",
+                    "未注册：仅可拨出"
+                )
+                .to_string(),
+            )
         } else {
-            ("registering", "Registrando…".to_string())
+            ("registering", tr!("Registrando…", "Registering…", "注册中…").to_string())
         };
         self.publish_account(s, &d);
     }

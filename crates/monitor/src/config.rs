@@ -3,6 +3,7 @@
 //! Senhas de ramais ficam num arquivo separado (`secrets.json`), nunca voltam pela API e nunca
 //! aparecem no histórico.
 
+use comunic_core::{tr, trf};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -94,8 +95,10 @@ impl CheckSpec {
                 format!("{host}:{port}{}", if *tls { " · TLS" } else { "" })
             }
             CheckSpec::Http { url, .. } => url.clone(),
-            CheckSpec::Internet { .. } => "IP público e velocidade".into(),
-            CheckSpec::Route { host } => format!("rota até {host}"),
+            CheckSpec::Internet { .. } => {
+                tr!("IP público e velocidade", "Public IP and speed", "公网 IP 和速度").into()
+            }
+            CheckSpec::Route { host } => trf!("rota até {host}", "route to {host}", "到 {host} 的路由"),
         }
     }
     pub fn default_interval(&self) -> u32 {
@@ -108,28 +111,43 @@ impl CheckSpec {
         }
     }
     fn validate(&self) -> Result<(), String> {
-        let empty =
-            |s: &str, what: &str| if s.trim().is_empty() { Err(format!("Informe {what}.")) } else { Ok(()) };
-        match self {
-            CheckSpec::Ping { host } => empty(host, "o endereço"),
-            CheckSpec::Sip { server, .. } => empty(server, "o servidor SIP"),
-            CheckSpec::Register { server, user, .. } => {
-                empty(server, "o servidor SIP").and(empty(user, "o ramal"))
-            }
-            CheckSpec::Tcp { host, port, .. } => empty(host, "o endereço").and(if *port == 0 {
-                Err("Porta inválida.".into())
+        let empty = |s: &str, what: &str| {
+            if s.trim().is_empty() {
+                Err(trf!("Informe {what}.", "Enter {what}.", "请填写{what}。"))
             } else {
                 Ok(())
-            }),
+            }
+        };
+        match self {
+            CheckSpec::Ping { host } => empty(host, tr!("o endereço", "the address", "地址")),
+            CheckSpec::Sip { server, .. } => {
+                empty(server, tr!("o servidor SIP", "the SIP server", "SIP 服务器"))
+            }
+            CheckSpec::Register { server, user, .. } => {
+                empty(server, tr!("o servidor SIP", "the SIP server", "SIP 服务器"))
+                    .and(empty(user, tr!("o ramal", "the extension", "分机")))
+            }
+            CheckSpec::Tcp { host, port, .. } => {
+                empty(host, tr!("o endereço", "the address", "地址")).and(if *port == 0 {
+                    Err(tr!("Porta inválida.", "Invalid port.", "端口无效。").into())
+                } else {
+                    Ok(())
+                })
+            }
             CheckSpec::Http { url, .. } => {
                 if url.starts_with("http://") || url.starts_with("https://") {
                     Ok(())
                 } else {
-                    Err("A URL precisa começar com http:// ou https://.".into())
+                    Err(tr!(
+                        "A URL precisa começar com http:// ou https://.",
+                        "The URL must start with http:// or https://.",
+                        "URL 必须以 http:// 或 https:// 开头。"
+                    )
+                    .into())
                 }
             }
             CheckSpec::Internet { .. } => Ok(()),
-            CheckSpec::Route { host } => empty(host, "o destino"),
+            CheckSpec::Route { host } => empty(host, tr!("o destino", "the target", "目标")),
         }
     }
 }
@@ -282,16 +300,36 @@ impl Email {
             return Ok(());
         }
         if self.host.trim().is_empty() {
-            return Err("E-mail: informe o servidor SMTP.".into());
+            return Err(tr!(
+                "E-mail: informe o servidor SMTP.",
+                "Email: enter the SMTP server.",
+                "邮件：请填写 SMTP 服务器。"
+            )
+            .into());
         }
         if !self.from.contains('@') {
-            return Err("E-mail: informe o remetente (ex.: monitor@suaempresa.com.br).".into());
+            return Err(tr!(
+                "E-mail: informe o remetente (ex.: monitor@suaempresa.com.br).",
+                "Email: enter the sender (e.g. monitor@yourcompany.com).",
+                "邮件：请填写发件人（例如 monitor@yourcompany.com）。"
+            )
+            .into());
         }
         if self.recipients().is_empty() {
-            return Err("E-mail: informe ao menos um destinatário.".into());
+            return Err(tr!(
+                "E-mail: informe ao menos um destinatário.",
+                "Email: enter at least one recipient.",
+                "邮件：请至少填写一个收件人。"
+            )
+            .into());
         }
         if !["starttls", "tls", "none"].contains(&self.security.as_str()) {
-            return Err("E-mail: segurança inválida.".into());
+            return Err(tr!(
+                "E-mail: segurança inválida.",
+                "Email: invalid security.",
+                "邮件：安全设置无效。"
+            )
+            .into());
         }
         Ok(())
     }
@@ -449,15 +487,30 @@ impl Pbx {
         };
         let mut v = Vec::new();
         if c.ping {
-            v.push(mk("vm", "VM (ping)", CheckSpec::Ping { host: vm.clone() }, 30));
+            v.push(mk(
+                "vm",
+                tr!("VM (ping)", "VM (ping)", "虚拟机（ping）"),
+                CheckSpec::Ping { host: vm.clone() },
+                30,
+            ));
         }
         if c.route {
-            v.push(mk("rota", "Rota até a VM", CheckSpec::Route { host: vm.clone() }, 300));
+            v.push(mk(
+                "rota",
+                tr!("Rota até a VM", "Route to the VM", "到虚拟机的路由"),
+                CheckSpec::Route { host: vm.clone() },
+                300,
+            ));
         }
         if c.web {
             let (h, p) = self.api_host_port();
             let tls = crate::yeastar::base_url(&self.url).starts_with("https");
-            v.push(mk("web", "Portal web/API", CheckSpec::Tcp { host: h, port: p, tls }, 60));
+            v.push(mk(
+                "web",
+                tr!("Portal web/API", "Web portal/API", "网页门户/API"),
+                CheckSpec::Tcp { host: h, port: p, tls },
+                60,
+            ));
         }
         if c.sip {
             let port = if c.sip_port == 0 { c.sip_transport.default_port() } else { c.sip_port };
@@ -582,7 +635,12 @@ impl Config {
         new.alerts.recover_after = new.alerts.recover_after.clamp(1, 20);
         let url = new.alerts.webhook_url.trim().to_string();
         if !url.is_empty() && !(url.starts_with("http://") || url.starts_with("https://")) {
-            return Err("O webhook precisa começar com http:// ou https://.".into());
+            return Err(tr!(
+                "O webhook precisa começar com http:// ou https://.",
+                "The webhook must start with http:// or https://.",
+                "Webhook 必须以 http:// 或 https:// 开头。"
+            )
+            .into());
         }
         new.alerts.webhook_url = url;
         if new.alerts.email.password == MASK {
@@ -599,7 +657,7 @@ impl Config {
             new.alerts.email.validate()?;
         }
         if new.pbx.len() > 100 {
-            return Err("Máximo de 100 PABX.".into());
+            return Err(tr!("Máximo de 100 PABX.", "Maximum of 100 PBXs.", "最多 100 台 PBX。").into());
         }
         for p in &mut new.pbx {
             p.name = p.name.trim().to_string();
@@ -617,22 +675,34 @@ impl Config {
                 continue;
             }
             if p.url.is_empty() {
-                return Err(format!(
+                return Err(trf!(
                     "{}: informe o endereço do PABX.",
-                    if p.name.is_empty() { "Novo PABX" } else { &p.name }
+                    "{}: enter the PBX address.",
+                    "{}：请填写 PBX 地址。",
+                    if p.name.is_empty() { tr!("Novo PABX", "New PBX", "新 PBX") } else { &p.name }
                 ));
             }
             if p.name.is_empty() {
                 p.name = p.url.clone();
             }
             if p.client_id.is_empty() {
-                return Err(format!("{}: informe o Client ID (Integrações → API no PABX).", p.name));
+                return Err(trf!(
+                    "{}: informe o Client ID (Integrações → API no PABX).",
+                    "{}: enter the Client ID (Integrations → API on the PBX).",
+                    "{}：请填写 Client ID（PBX 上的 集成 → API）。",
+                    p.name
+                ));
             }
             if p.id.is_empty() || !p.id.chars().all(|c| c.is_ascii_alphanumeric()) {
                 p.id = format!("p{}", comunic_core::net::sip::rand_token(10));
             }
             if p.client_secret.is_empty() {
-                return Err(format!("{}: informe o Client Secret.", p.name));
+                return Err(trf!(
+                    "{}: informe o Client Secret.",
+                    "{}: enter the Client Secret.",
+                    "{}：请填写 Client Secret。",
+                    p.name
+                ));
             }
             p.watch = p.watch.iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
             p.watch.sort();
@@ -641,7 +711,12 @@ impl Config {
             p.checks.trunks.retain(|t| !t.trim().is_empty());
         }
         if new.targets.len() > 200 {
-            return Err("Máximo de 200 itens monitorados.".into());
+            return Err(tr!(
+                "Máximo de 200 itens monitorados.",
+                "Maximum of 200 monitored items.",
+                "最多监控 200 项。"
+            )
+            .into());
         }
         for t in &mut new.targets {
             t.name = t.name.trim().to_string();
@@ -682,7 +757,9 @@ impl Config {
 
 fn write_atomic(p: &Path, data: &[u8]) -> Result<(), String> {
     let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, data).map_err(|e| format!("não foi possível gravar {}: {e}", p.display()))?;
+    std::fs::write(&tmp, data).map_err(|e| {
+        trf!("não foi possível gravar {}: {e}", "could not write {}: {e}", "无法写入 {}：{e}", p.display())
+    })?;
     std::fs::rename(&tmp, p).map_err(|e| e.to_string())
 }
 

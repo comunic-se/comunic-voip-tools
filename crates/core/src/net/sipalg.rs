@@ -6,6 +6,7 @@
 //!
 //! O endereço do servidor padrão nunca aparece na tela, em logs ou relatórios: é "Servidor Comunic".
 
+use crate::{tr, trf};
 use base64::Engine;
 use serde::Serialize;
 use std::io::{Read, Write};
@@ -246,12 +247,19 @@ fn one(ip: IpAddr, server: &str, port: u16, transport: &'static str, timeout: Du
     let (sent, msgs, rtt) = match r {
         Ok(x) => x,
         Err(e) => {
-            t.error = Some(format!("falha de conexão: {e}"));
+            t.error = Some(trf!("falha de conexão: {e}", "connection failed: {e}", "连接失败：{e}"));
             return t;
         }
     };
     if msgs.is_empty() {
-        t.error = Some("sem resposta (bloqueado ou servidor fora do ar)".into());
+        t.error = Some(
+            tr!(
+                "sem resposta (bloqueado ou servidor fora do ar)",
+                "no answer (blocked or server down)",
+                "无响应（被阻断或服务器宕机）"
+            )
+            .into(),
+        );
         return t;
     }
     t.rtt_ms = Some(rtt);
@@ -265,7 +273,14 @@ fn one(ip: IpAddr, server: &str, port: u16, transport: &'static str, timeout: Du
     let head = msgs.iter().find(|m| m.start_line.contains("mirrored request first line and headers"));
     let body = msgs.iter().find(|m| m.start_line.contains("mirrored request body"));
     let Some(head) = head else {
-        t.error = Some("o servidor respondeu, mas não espelhou a mensagem".into());
+        t.error = Some(
+            tr!(
+                "o servidor respondeu, mas não espelhou a mensagem",
+                "the server answered but did not mirror the message",
+                "服务器已响应，但没有回显消息"
+            )
+            .into(),
+        );
         return t;
     };
     t.ok = true;
@@ -309,8 +324,11 @@ pub fn detect() -> AlgResult {
         .or(tcp.seen_from.clone())
         .map(|s| s.split(':').next().unwrap_or("").to_string());
     let (alg, status, finding) = if udp.modified || tcp.modified {
-        let what =
-            if udp.sdp_modified || tcp.sdp_modified { "cabeçalhos e o SDP (áudio)" } else { "cabeçalhos" };
+        let what = if udp.sdp_modified || tcp.sdp_modified {
+            tr!("cabeçalhos e o SDP (áudio)", "headers and the SDP (audio)", "报头和 SDP（音频）")
+        } else {
+            tr!("cabeçalhos", "headers", "报头")
+        };
         let via = match (udp.modified, tcp.modified) {
             (true, true) => "UDP e TCP",
             (true, false) => "UDP",
@@ -318,37 +336,61 @@ pub fn detect() -> AlgResult {
         };
         (
             Some(true),
-            "Ativo",
-            Finding::new(Level::Critical, "SIP ALG ativo no roteador", format!("O INVITE por {via}/5060 teve {what} reescritos no caminho. Isso causa áudio mudo e ramais caindo do registro."))
-                .with_action("Desative o SIP ALG (às vezes chamado de SIP Helper ou SIP Passthrough) no roteador ou firewall."),
+            tr!("Ativo", "Active", "启用"),
+            Finding::new(Level::Critical, tr!("SIP ALG ativo no roteador", "SIP ALG active on the router", "路由器启用了 SIP ALG"), trf!("O INVITE por {via}/5060 teve {what} reescritos no caminho. Isso causa áudio mudo e ramais caindo do registro.", "The INVITE over {via}/5060 had its {what} rewritten along the way. This causes one-way/no audio and extensions dropping their registration.", "通过 {via}/5060 发送的 INVITE 的{what}在途中被改写。这会导致无声/单通，以及分机掉注册。"))
+                .with_action(tr!("Desative o SIP ALG (às vezes chamado de SIP Helper ou SIP Passthrough) no roteador ou firewall.", "Disable the SIP ALG (sometimes called SIP Helper or SIP Passthrough) on the router or firewall.", "在路由器或防火墙上关闭 SIP ALG（有时称为 SIP Helper 或 SIP Passthrough）。")),
         )
     } else if !udp.ok && tcp.ok {
         (
             None,
-            "Inconclusivo",
+            tr!("Inconclusivo", "Inconclusive", "无法确定"),
             Finding::new(
                 Level::Warning,
-                "SIP por UDP bloqueado",
-                "O TCP/5060 respondeu, mas o UDP/5060 não: ALG ou firewall descartando SIP por UDP.",
+                tr!("SIP por UDP bloqueado", "SIP over UDP blocked", "UDP 上的 SIP 被阻断"),
+                tr!(
+                    "O TCP/5060 respondeu, mas o UDP/5060 não: ALG ou firewall descartando SIP por UDP.",
+                    "TCP/5060 answered, but UDP/5060 did not: ALG or firewall dropping SIP over UDP.",
+                    "TCP/5060 有响应，但 UDP/5060 没有：ALG 或防火墙丢弃了 UDP 上的 SIP。"
+                ),
             )
-            .with_action("Verifique regras de firewall e SIP ALG para UDP 5060."),
+            .with_action(tr!(
+                "Verifique regras de firewall e SIP ALG para UDP 5060.",
+                "Check firewall rules and SIP ALG for UDP 5060.",
+                "请检查 UDP 5060 的防火墙规则和 SIP ALG。"
+            )),
         )
     } else if !udp.ok && !tcp.ok {
         (
             None,
-            "Inconclusivo",
+            tr!("Inconclusivo", "Inconclusive", "无法确定"),
             Finding::new(
                 Level::Warning,
-                "Teste de SIP ALG sem resposta",
-                "Nenhuma das tentativas respondeu: saída SIP (5060) bloqueada ou sem internet.",
+                tr!("Teste de SIP ALG sem resposta", "SIP ALG test got no answer", "SIP ALG 测试无响应"),
+                tr!(
+                    "Nenhuma das tentativas respondeu: saída SIP (5060) bloqueada ou sem internet.",
+                    "None of the attempts answered: outgoing SIP (5060) blocked or no internet.",
+                    "所有尝试均无响应：SIP 出站（5060）被阻断或无互联网。"
+                ),
             )
-            .with_action("Libere a saída UDP/TCP 5060 no firewall para concluir o teste."),
+            .with_action(tr!(
+                "Libere a saída UDP/TCP 5060 no firewall para concluir o teste.",
+                "Allow outgoing UDP/TCP 5060 on the firewall to complete the test.",
+                "请在防火墙上放行 UDP/TCP 5060 出站以完成测试。"
+            )),
         )
     } else {
         (
             Some(false),
-            "Inativo",
-            Finding::new(Level::Ok, "SIP ALG desativado", "Nenhuma alteração nos pacotes SIP em UDP e TCP."),
+            tr!("Inativo", "Inactive", "未启用"),
+            Finding::new(
+                Level::Ok,
+                tr!("SIP ALG desativado", "SIP ALG disabled", "SIP ALG 已关闭"),
+                tr!(
+                    "Nenhuma alteração nos pacotes SIP em UDP e TCP.",
+                    "No changes to SIP packets over UDP and TCP.",
+                    "UDP 和 TCP 上的 SIP 数据包均未被修改。"
+                ),
+            ),
         )
     };
     AlgResult {
@@ -495,7 +537,7 @@ fn heuristic_one(
     let (req, resp) = match r {
         Ok(x) => x,
         Err(e) => {
-            t.error = Some(format!("falha de conexão: {e}"));
+            t.error = Some(trf!("falha de conexão: {e}", "connection failed: {e}", "连接失败：{e}"));
             return t;
         }
     };
@@ -503,7 +545,14 @@ fn heuristic_one(
     t.sent_via = sent.get("via").map(via_sent_by);
     t.sent_call_id = sent.get("call-id").map(str::to_string);
     let Some(m) = resp else {
-        t.error = Some("sem resposta (porta fechada, bloqueada ou o PABX ignora OPTIONS)".into());
+        t.error = Some(
+            tr!(
+                "sem resposta (porta fechada, bloqueada ou o PABX ignora OPTIONS)",
+                "no answer (port closed, blocked, or the PBX ignores OPTIONS)",
+                "无响应（端口关闭、被阻断，或 PBX 忽略 OPTIONS）"
+            )
+            .into(),
+        );
         return t;
     };
     t.ok = true;
@@ -531,9 +580,9 @@ pub fn heuristic(host: &str, port: u16) -> Result<HeuristicResult, String> {
     let host = host.trim();
     let ip: IpAddr = match host.parse() {
         Ok(ip) => ip,
-        Err(_) => super::resolve_v4(host)
-            .map(IpAddr::V4)
-            .ok_or_else(|| format!("não foi possível resolver \"{host}\""))?,
+        Err(_) => super::resolve_v4(host).map(IpAddr::V4).ok_or_else(|| {
+            trf!("não foi possível resolver \"{host}\"", "could not resolve \"{host}\"", "无法解析“{host}”")
+        })?,
     };
     let timeout = Duration::from_secs(3);
     let (udp, tcp) = std::thread::scope(|s| {
@@ -557,47 +606,53 @@ pub fn heuristic(host: &str, port: u16) -> Result<HeuristicResult, String> {
         };
         (
             Some(true),
-            "Ativo",
+            tr!("Ativo", "Active", "启用"),
             Finding::new(
                 Level::Critical,
-                "SIP ALG ativo no caminho até o PABX",
-                format!(
-                    "O PABX recebeu por {via} cabeçalhos diferentes dos enviados (Via/Call-ID reescritos)."
+                tr!("SIP ALG ativo no caminho até o PABX", "SIP ALG active on the path to the PBX", "到 PBX 的路径上启用了 SIP ALG"),
+                trf!(
+                    "O PABX recebeu por {via} cabeçalhos diferentes dos enviados (Via/Call-ID reescritos).", "The PBX received over {via} headers different from the ones sent (Via/Call-ID rewritten).", "PBX 通过 {via} 收到的报头与发送的不同（Via/Call-ID 被改写）。"
                 ),
             )
-            .with_action("Desative o SIP ALG (SIP Helper / SIP Passthrough) no roteador ou firewall."),
+            .with_action(tr!("Desative o SIP ALG (SIP Helper / SIP Passthrough) no roteador ou firewall.", "Disable the SIP ALG (SIP Helper / SIP Passthrough) on the router or firewall.", "在路由器或防火墙上关闭 SIP ALG（SIP Helper / SIP Passthrough）。")),
         )
     } else if !udp.ok && !tcp.ok {
         (
             None,
-            "Inconclusivo",
+            tr!("Inconclusivo", "Inconclusive", "无法确定"),
             Finding::new(
                 Level::Warning,
-                "PABX não respondeu",
-                format!("Nenhuma resposta SIP de {host}:{port} por UDP nem TCP."),
+                tr!("PABX não respondeu", "PBX did not answer", "PBX 无响应"),
+                trf!(
+                    "Nenhuma resposta SIP de {host}:{port} por UDP nem TCP.",
+                    "No SIP answer from {host}:{port} over UDP or TCP.",
+                    "{host}:{port} 在 UDP 和 TCP 上均无 SIP 响应。"
+                ),
             )
-            .with_action(
+            .with_action(tr!(
                 "Confira endereço e porta SIP do PABX e se o firewall/fail2ban dele não bloqueou este IP.",
-            ),
+                "Check the PBX's SIP address and port and whether its firewall/fail2ban blocked this IP.",
+                "请检查 PBX 的 SIP 地址和端口，以及其防火墙/fail2ban 是否封锁了此 IP。"
+            )),
         )
     } else if nat == Some(false) {
         (
             None,
-            "Sem NAT",
-            Finding::new(Level::Ok, "Sem NAT até o PABX", "O PABX está na mesma rede (sem NAT): não há roteador que possa aplicar SIP ALG neste caminho."),
+            tr!("Sem NAT", "No NAT", "无 NAT"),
+            Finding::new(Level::Ok, tr!("Sem NAT até o PABX", "No NAT to the PBX", "到 PBX 无 NAT"), tr!("O PABX está na mesma rede (sem NAT): não há roteador que possa aplicar SIP ALG neste caminho.", "The PBX is on the same network (no NAT): there is no router that could apply SIP ALG on this path.", "PBX 在同一网络中（无 NAT）：此路径上没有可能应用 SIP ALG 的路由器。")),
         )
     } else if !udp.ok {
         (
             None,
-            "Inconclusivo",
-            Finding::new(Level::Warning, "SIP por UDP sem resposta", "O TCP respondeu, mas o UDP não: ALG ou firewall pode estar descartando SIP por UDP.")
-                .with_action("Verifique SIP ALG e regras de UDP 5060 no roteador; use o teste com o Servidor Comunic para confirmar."),
+            tr!("Inconclusivo", "Inconclusive", "无法确定"),
+            Finding::new(Level::Warning, tr!("SIP por UDP sem resposta", "SIP over UDP got no answer", "UDP 上的 SIP 无响应"), tr!("O TCP respondeu, mas o UDP não: ALG ou firewall pode estar descartando SIP por UDP.", "TCP answered, but UDP did not: ALG or firewall may be dropping SIP over UDP.", "TCP 有响应，但 UDP 没有：ALG 或防火墙可能在丢弃 UDP 上的 SIP。"))
+                .with_action(tr!("Verifique SIP ALG e regras de UDP 5060 no roteador; use o teste com o Servidor Comunic para confirmar.", "Check SIP ALG and UDP 5060 rules on the router; use the test with the Comunic Server to confirm.", "请检查路由器上的 SIP ALG 和 UDP 5060 规则；可用 Comunic 服务器测试进行确认。")),
         )
     } else {
         (
             Some(false),
-            "Inativo",
-            Finding::new(Level::Ok, "Nenhuma reescrita detectada", "Via e Call-ID chegaram intactos ao PABX. Para analisar também o SDP (áudio), use o teste com o Servidor Comunic."),
+            tr!("Inativo", "Inactive", "未启用"),
+            Finding::new(Level::Ok, tr!("Nenhuma reescrita detectada", "No rewriting detected", "未检测到改写"), tr!("Via e Call-ID chegaram intactos ao PABX. Para analisar também o SDP (áudio), use o teste com o Servidor Comunic.", "Via and Call-ID reached the PBX intact. To also analyze the SDP (audio), use the test with the Comunic Server.", "Via 和 Call-ID 原样到达 PBX。如需同时分析 SDP（音频），请使用 Comunic 服务器测试。")),
         )
     };
     Ok(HeuristicResult {

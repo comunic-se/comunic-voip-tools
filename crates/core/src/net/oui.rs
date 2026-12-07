@@ -1,5 +1,6 @@
 //! Fabricante pelo MAC (base `manuf` do Wireshark, embutida e compactada).
 
+use crate::tr;
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::OnceLock;
@@ -99,7 +100,7 @@ pub fn normalize_mac(mac: &str) -> Option<String> {
 pub fn vendor(mac: &str) -> Option<String> {
     let mac = parse_hex(&normalize_mac(mac)?)?;
     if (mac >> 40) & 0x02 != 0 {
-        return Some("MAC aleatório (privacidade)".into());
+        return Some(tr!("MAC aleatório (privacidade)", "Random MAC (privacy)", "随机 MAC（隐私）").into());
     }
     table().by_len.iter().find_map(|(bits, m)| m.get(&(mac >> (48 - bits))).cloned())
 }

@@ -2,16 +2,17 @@
 // Regra do projeto — ver docs/design/SINAL.md.
 import { Activity, ChevronsLeft, ChevronsRight, Gauge, House, Network, Phone, Server, type LucideIcon } from "lucide-react";
 import { Logo } from "./Logo";
+import { t, N_ } from "../i18n";
 
 export type Page = "inicio" | "monitor" | "rede" | "testes" | "voip" | "yeastar";
 
 const items: { id: Page; label: string; icon: LucideIcon }[] = [
-  { id: "inicio", label: "Início", icon: House },
-  { id: "monitor", label: "Monitor", icon: Activity },
-  { id: "rede", label: "Rede", icon: Network },
-  { id: "testes", label: "Testes", icon: Gauge },
+  { id: "inicio", label: N_("Início"), icon: House },
+  { id: "monitor", label: N_("Monitor"), icon: Activity },
+  { id: "rede", label: N_("Rede"), icon: Network },
+  { id: "testes", label: N_("Testes"), icon: Gauge },
   { id: "voip", label: "VoIP", icon: Phone },
-  { id: "yeastar", label: "Yeastar", icon: Server },
+  { id: "yeastar", label: N_("Yeastar"), icon: Server },
 ];
 
 interface Props {
@@ -23,7 +24,7 @@ interface Props {
 
 export function Sidebar({ page, onNavigate, collapsed, onToggle }: Props) {
   return (
-    <nav className={`sidebar${collapsed ? " sidebar--collapsed" : ""}`} aria-label="Menu principal">
+    <nav className={`sidebar${collapsed ? " sidebar--collapsed" : ""}`} aria-label={t("Menu principal")}>
       <div className="sidebar__logo">
         <Logo height={34} compact={collapsed} />
       </div>
@@ -35,10 +36,10 @@ export function Sidebar({ page, onNavigate, collapsed, onToggle }: Props) {
               className="nav__item"
               aria-current={page === id ? "page" : undefined}
               onClick={() => onNavigate(id)}
-              title={collapsed ? label : undefined}
+              title={collapsed ? t(label) : undefined}
             >
               <Icon size={19} strokeWidth={1.8} aria-hidden />
-              <span className="nav__label">{label}</span>
+              <span className="nav__label">{t(label)}</span>
             </button>
           </li>
         ))}
@@ -47,11 +48,11 @@ export function Sidebar({ page, onNavigate, collapsed, onToggle }: Props) {
         type="button"
         className="nav__item sidebar__toggle"
         onClick={onToggle}
-        aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
-        title={collapsed ? "Expandir menu" : "Recolher menu"}
+        aria-label={collapsed ? t("Expandir menu") : t("Recolher menu")}
+        title={collapsed ? t("Expandir menu") : t("Recolher menu")}
       >
         {collapsed ? <ChevronsRight size={19} aria-hidden /> : <ChevronsLeft size={19} aria-hidden />}
-        <span className="nav__label">Recolher</span>
+        <span className="nav__label">{t("Recolher")}</span>
       </button>
     </nav>
   );

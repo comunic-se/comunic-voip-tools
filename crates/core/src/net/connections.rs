@@ -1,5 +1,6 @@
 //! Conexões ativas por programa (equivalente ao `netstat -ano`), com filtro de VoIP.
 
+use crate::{tr, trf};
 use netstat2::{get_sockets_info, AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo, TcpState};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -43,15 +44,17 @@ const VOIP_APPS: &[&str] = &[
 
 fn state(s: &TcpState) -> &'static str {
     match s {
-        TcpState::Established => "Estabelecida",
-        TcpState::Listen => "Escutando",
-        TcpState::SynSent => "Conectando",
-        TcpState::SynReceived => "Recebendo conexão",
-        TcpState::TimeWait => "Encerrando (TIME_WAIT)",
-        TcpState::CloseWait => "Aguardando fechar",
-        TcpState::FinWait1 | TcpState::FinWait2 | TcpState::Closing | TcpState::LastAck => "Encerrando",
-        TcpState::Closed => "Fechada",
-        _ => "Outro",
+        TcpState::Established => tr!("Estabelecida", "Established", "已建立"),
+        TcpState::Listen => tr!("Escutando", "Listening", "监听中"),
+        TcpState::SynSent => tr!("Conectando", "Connecting", "连接中"),
+        TcpState::SynReceived => tr!("Recebendo conexão", "Receiving connection", "正在接收连接"),
+        TcpState::TimeWait => tr!("Encerrando (TIME_WAIT)", "Closing (TIME_WAIT)", "关闭中（TIME_WAIT）"),
+        TcpState::CloseWait => tr!("Aguardando fechar", "Waiting to close", "等待关闭"),
+        TcpState::FinWait1 | TcpState::FinWait2 | TcpState::Closing | TcpState::LastAck => {
+            tr!("Encerrando", "Closing", "关闭中")
+        }
+        TcpState::Closed => tr!("Fechada", "Closed", "已关闭"),
+        _ => tr!("Outro", "Other", "其他"),
     }
 }
 
@@ -71,7 +74,13 @@ pub fn list() -> Result<Vec<Connection>, String> {
         AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6,
         ProtocolFlags::TCP | ProtocolFlags::UDP,
     )
-    .map_err(|e| format!("Não foi possível ler as conexões: {e}"))?;
+    .map_err(|e| {
+        trf!(
+            "Não foi possível ler as conexões: {e}",
+            "Could not read the connections: {e}",
+            "无法读取连接：{e}"
+        )
+    })?;
     let names = names();
     let mut out: Vec<Connection> = socks
         .into_iter()

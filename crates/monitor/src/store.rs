@@ -1,6 +1,7 @@
 //! Histórico em SQLite: amostras brutas por 48 h, resumo por hora e eventos pelo período de
 //! retenção (30 dias por padrão). Um arquivo só, `monitor.db`, na pasta de dados.
 
+use comunic_core::trf;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::path::Path;
@@ -71,7 +72,13 @@ impl Store {
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        let c = Connection::open(path).map_err(|e| format!("não foi possível abrir o histórico: {e}"))?;
+        let c = Connection::open(path).map_err(|e| {
+            trf!(
+                "não foi possível abrir o histórico: {e}",
+                "could not open the history: {e}",
+                "无法打开历史记录：{e}"
+            )
+        })?;
         c.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;

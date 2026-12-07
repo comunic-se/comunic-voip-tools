@@ -1,12 +1,13 @@
 //! Motor de diagnóstico do Comunic - Voip Tools.
 //!
-//! Cada teste devolve dados estruturados **e** um [`verdict::Finding`] em português,
-//! para que app, linha de comando e relatório falem a mesma língua.
+//! Cada teste devolve dados estruturados **e** um [`verdict::Finding`] no idioma escolhido
+//! (português, inglês ou chinês — ver [`i18n`]), para que app, linha de comando e relatório falem a mesma língua.
 //!
 //! As funções são bloqueantes (sockets com timeout); quem chama decide a thread.
 //! Testes contínuos (ping, MTR, scanner, velocidade) recebem um [`Cancel`] e um callback de progresso.
 
 pub mod history;
+pub mod i18n;
 pub mod net;
 pub mod quality;
 pub mod verdict;

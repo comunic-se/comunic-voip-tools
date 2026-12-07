@@ -6,6 +6,7 @@
 //! Bufferbloat: enquanto o link está cheio, um ping a 1.1.1.1 mede quanto a latência sobe.
 //! É a causa nº 1 de "a voz picota quando alguém baixa ou envia arquivo".
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::io::Read;
 use std::net::Ipv4Addr;
@@ -112,26 +113,26 @@ fn bufferbloat(idle: f64, down: Option<f64>, up: Option<f64>) -> Bufferbloat {
     let finding = match g {
         "A+" | "A" => Finding::new(
             Level::Ok,
-            format!("Bufferbloat nota {g}"),
-            format!("A latência sobe só {ms} ms com o link cheio: a voz não sofre quando alguém usa a internet."),
+            trf!("Bufferbloat nota {g}", "Bufferbloat grade {g}", "缓冲膨胀评分 {g}"),
+            trf!("A latência sobe só {ms} ms com o link cheio: a voz não sofre quando alguém usa a internet.", "Latency rises only {ms} ms with the link full: voice doesn't suffer when someone uses the internet.", "链路满载时延迟仅上升 {ms} ms：有人使用互联网时语音不受影响。"),
         ),
         "B" => Finding::new(
             Level::Ok,
-            "Bufferbloat nota B",
-            format!("A latência sobe {ms} ms com o link cheio: aceitável para voz."),
+            tr!("Bufferbloat nota B", "Bufferbloat grade B", "缓冲膨胀评分 B"),
+            trf!("A latência sobe {ms} ms com o link cheio: aceitável para voz.", "Latency rises {ms} ms with the link full: acceptable for voice.", "链路满载时延迟上升 {ms} ms：对语音而言可以接受。"),
         ),
         "C" => Finding::new(
             Level::Warning,
-            "Bufferbloat nota C",
-            format!("A latência sobe {ms} ms com o link cheio: a voz pode picotar quando alguém baixa ou envia arquivos."),
+            tr!("Bufferbloat nota C", "Bufferbloat grade C", "缓冲膨胀评分 C"),
+            trf!("A latência sobe {ms} ms com o link cheio: a voz pode picotar quando alguém baixa ou envia arquivos.", "Latency rises {ms} ms with the link full: voice may break up when someone downloads or uploads files.", "链路满载时延迟上升 {ms} ms：有人下载或上传文件时语音可能断续。"),
         )
-        .with_action("Ative SQM/QoS (fq_codel ou CAKE) no roteador, ou limite a banda a ~90% do contratado e priorize a voz."),
+        .with_action(tr!("Ative SQM/QoS (fq_codel ou CAKE) no roteador, ou limite a banda a ~90% do contratado e priorize a voz.", "Enable SQM/QoS (fq_codel or CAKE) on the router, or cap bandwidth at ~90% of the contracted rate and prioritize voice.", "在路由器上启用 SQM/QoS（fq_codel 或 CAKE），或将带宽限制在签约速率的约 90% 并优先保障语音。")),
         _ => Finding::new(
             Level::Critical,
-            format!("Bufferbloat nota {g}"),
-            format!("A latência sobe {ms} ms com o link cheio: a voz vai cortar sempre que a internet for usada."),
+            trf!("Bufferbloat nota {g}", "Bufferbloat grade {g}", "缓冲膨胀评分 {g}"),
+            trf!("A latência sobe {ms} ms com o link cheio: a voz vai cortar sempre que a internet for usada.", "Latency rises {ms} ms with the link full: voice will break up whenever the internet is used.", "链路满载时延迟上升 {ms} ms：只要使用互联网，语音就会断续。"),
         )
-        .with_action("Ative SQM/QoS (fq_codel ou CAKE) no roteador ou troque o equipamento; priorize a voz (DSCP EF)."),
+        .with_action(tr!("Ative SQM/QoS (fq_codel ou CAKE) no roteador ou troque o equipamento; priorize a voz (DSCP EF).", "Enable SQM/QoS (fq_codel or CAKE) on the router or replace the equipment; prioritize voice (DSCP EF).", "在路由器上启用 SQM/QoS（fq_codel 或 CAKE）或更换设备；优先保障语音（DSCP EF）。")),
     };
     Bufferbloat { idle_ms: idle, download_ms: down, upload_ms: up, increase_ms: increase, grade: g, finding }
 }
@@ -170,7 +171,14 @@ fn server_ms(r: &reqwest::blocking::Response) -> f64 {
 pub fn run(cancel: &Cancel, duration: Duration, mut on: impl FnMut(SpeedEvent)) -> SpeedResult {
     let mut res = SpeedResult::default();
     let Some(c) = client(Duration::from_secs(20)) else {
-        res.errors.push("não foi possível iniciar o cliente HTTPS".into());
+        res.errors.push(
+            tr!(
+                "não foi possível iniciar o cliente HTTPS",
+                "could not start the HTTPS client",
+                "无法启动 HTTPS 客户端"
+            )
+            .into(),
+        );
         return res;
     };
     if let Ok(t) = c.get("https://speed.cloudflare.com/cdn-cgi/trace").send().and_then(|r| r.text()) {
@@ -204,7 +212,15 @@ pub fn run(cancel: &Cancel, duration: Duration, mut on: impl FnMut(SpeedEvent)) 
     res.latency_ms = st.avg_ms();
     res.jitter_ms = st.avg_ms().map(|_| st.jitter_ms);
     if st.received == 0 {
-        res.errors.insert(0, "servidor de velocidade inacessível (DNS, firewall ou proxy)".into());
+        res.errors.insert(
+            0,
+            tr!(
+                "servidor de velocidade inacessível (DNS, firewall ou proxy)",
+                "speed server unreachable (DNS, firewall or proxy)",
+                "无法访问测速服务器（DNS、防火墙或代理）"
+            )
+            .into(),
+        );
         res.errors.dedup();
         return res;
     }

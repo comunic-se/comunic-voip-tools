@@ -18,13 +18,14 @@ import { Pill, Section, Tabs } from "../components/ui";
 import { TransportPicker } from "./voip/Registro";
 import { ToolDrawer, type Tool } from "../components/ToolDrawer";
 import { notify } from "../lib/phone";
+import { t, tn, N_, rich } from "../i18n";
 
-const statusText: Record<Level, string> = { critical: "Crítico", warning: "Atenção", ok: "OK", no_data: "Conectando" };
+const statusText: Record<Level, string> = { critical: N_("Crítico"), warning: N_("Atenção"), ok: "OK", no_data: N_("Conectando") };
 
 function uptime(s: number) {
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
-  return d ? `${d} d ${h} h` : `${h} h ${Math.floor((s % 3600) / 60)} min`;
+  return d ? t("{d} d {h} h", { d, h }) : t("{h} h {m} min", { h, m: Math.floor((s % 3600) / 60) });
 }
 
 const blank = (): PbxConfig => ({
@@ -54,7 +55,7 @@ const blank = (): PbxConfig => ({
 });
 
 /** Verificação de infraestrutura do PABX pela chave (vm, rota, web, sip). */
-const infra = (v: PbxView, key: string) => v.infra.find((t) => t.id.endsWith(`:${key}`)) ?? null;
+const infra = (v: PbxView, key: string) => v.infra.find((tg) => tg.id.endsWith(`:${key}`)) ?? null;
 const msTxt = (n: number | null | undefined) => (n == null ? "—" : `${br(n, n < 10 ? 1 : 0)} ms`);
 
 /** PABX Yeastar P-Series acompanhados pela API: troncos, ramais e alertas. */
@@ -86,8 +87,8 @@ export function Yeastar({ active }: { active: boolean }) {
     if (!active) return;
     monitor.config().then(setConfig).catch((e) => setErr(errorText(e)));
     void refresh();
-    const t = window.setInterval(() => document.visibilityState === "visible" && void refresh(), 4000);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(() => document.visibilityState === "visible" && void refresh(), 4000);
+    return () => window.clearInterval(timer);
   }, [active, refresh]);
 
   async function savePbx(list: PbxConfig[]) {
@@ -112,7 +113,7 @@ export function Yeastar({ active }: { active: boolean }) {
       await savePbx((config?.pbx ?? []).filter((p) => p.id !== id));
       setSel(null);
       setEditing(null);
-      notify("info", "PABX removido.");
+      notify("info", t("PABX removido."));
     } catch (e) {
       setErr(errorText(e));
     }
@@ -134,35 +135,31 @@ export function Yeastar({ active }: { active: boolean }) {
     <div className="page">
       <header className="page__head">
         <div className="monitor__title">
-          <h1 className="display-37">Yeastar</h1>
-          <span className="muted">P-Series pela API · {list.length} {list.length === 1 ? "PABX" : "PABX"}</span>
+          <h1 className="display-37">{t("Yeastar")}</h1>
+          <span className="muted">{t("P-Series pela API · {n} PABX", { n: list.length })}</span>
         </div>
         <div className="section__actions">
-          {counts.critical > 0 && <Pill level="critical">{counts.critical} crítico{counts.critical > 1 ? "s" : ""}</Pill>}
-          {counts.warning > 0 && <Pill level="warning">{counts.warning} atenção</Pill>}
+          {counts.critical > 0 && <Pill level="critical">{tn(counts.critical, "{n} crítico", "{n} críticos")}</Pill>}
+          {counts.warning > 0 && <Pill level="warning">{t("{n} atenção", { n: counts.warning })}</Pill>}
           {counts.ok > 0 && <Pill level="ok">{counts.ok} OK</Pill>}
           <button type="button" className="btn btn--primary" onClick={() => setEditing(blank())} disabled={!config}>
-            <Plus size={15} aria-hidden /> Adicionar PABX
+            <Plus size={15} aria-hidden />{" "}{t("Adicionar PABX")}
           </button>
         </div>
       </header>
       {err && <p className="error">{err}</p>}
 
       {views && list.length === 0 && (
-        <Section id="y-vazio" title="Acompanhe os PABX dos clientes" subtitle="Troncos e ramais ao vivo, com alerta quando um tronco cai ou um telefone importante desregistra.">
+        <Section id="y-vazio" title={t("Acompanhe os PABX dos clientes")} subtitle={t("Troncos e ramais ao vivo, com alerta quando um tronco cai ou um telefone importante desregistra.")}>
           <ol className="steps-list">
-            <li>No PABX, abra <b>Integrações → API</b> e ative a API.</li>
-            <li>
-              Em <b>Configurações avançadas</b>, ligue o <b>monitor de status de registro</b> dos ramais e dos troncos (é o que faz os avisos chegarem na hora).
-            </li>
-            <li>
-              Se usar restrição de IP, libere o IP de onde este app roda. Copie o <b>Client ID</b> e o <b>Client Secret</b>.
-            </li>
-            <li>Clique em “Adicionar PABX” e cole os dados.</li>
+            <li>{rich("No PABX, abra <b>Integrações → API</b> e ative a API.")}</li>
+            <li>{rich("Em <b>Configurações avançadas</b>, ligue o <b>monitor de status de registro</b> dos ramais e dos troncos (é o que faz os avisos chegarem na hora).")}</li>
+            <li>{rich("Se usar restrição de IP, libere o IP de onde este app roda. Copie o <b>Client ID</b> e o <b>Client Secret</b>.")}</li>
+            <li>{t("Clique em “Adicionar PABX” e cole os dados.")}</li>
           </ol>
           <div className="toolbar">
             <button type="button" className="btn btn--primary" onClick={() => setEditing(blank())} disabled={!config}>
-              <Plus size={15} aria-hidden /> Adicionar PABX
+              <Plus size={15} aria-hidden />{" "}{t("Adicionar PABX")}
             </button>
           </div>
         </Section>
@@ -177,17 +174,17 @@ export function Yeastar({ active }: { active: boolean }) {
                   <span className="strong">{v.name}</span>
                   <span className="muted small">{v.system ? `${v.system.model_name} · ${v.system.firmware_version}` : v.url}</span>
                 </span>
-                {!v.enabled ? <span className="chip">Pausado</span> : <Pill level={v.status}>{statusText[v.status]}</Pill>}
+                {!v.enabled ? <span className="chip">{t("Pausado")}</span> : <Pill level={v.status}>{t(statusText[v.status])}</Pill>}
               </span>
               <span className="pbx-card__stats">
                 <span>
-                  <span className="tile__label">Troncos</span>
+                  <span className="tile__label">{t("Troncos")}</span>
                   <span className={`pbx-card__num${v.trunks_bad ? " txt--crit" : ""}`}>
                     {v.trunks_monitored ? `${v.trunks_monitored - v.trunks_bad}/${v.trunks_monitored}` : "—"}
                   </span>
                 </span>
                 <span>
-                  <span className="tile__label">Ramais vigiados</span>
+                  <span className="tile__label">{t("Ramais vigiados")}</span>
                   <span className={`pbx-card__num${v.watched_online < v.watched_total ? " txt--warn" : ""}`}>
                     {v.watched_total ? `${v.watched_online}/${v.watched_total}` : "—"}
                   </span>
@@ -201,7 +198,7 @@ export function Yeastar({ active }: { active: boolean }) {
               </span>
               <span className="pbx-card__foot muted small">
                 {v.live && (
-                  <span className="live live--on">ao vivo</span>
+                  <span className="live live--on">{t("ao vivo")}</span>
                 )}
                 {v.error ? <span className="txt--crit">{v.error}</span> : v.reason || (v.last_poll ? `atualizado ${since(v.last_poll)}` : "conectando…")}
               </span>
@@ -265,8 +262,8 @@ function PbxDetail(props: {
         .then((all) => setEvents(all.filter((e) => e.target === `pbx:${v.id}` || e.target.startsWith(`pbx:${v.id}:`))))
         .catch(() => {});
     void load();
-    const t = window.setInterval(load, 5000);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(load, 5000);
+    return () => window.clearInterval(timer);
   }, [tab, v.id]);
 
   const exts = useMemo(() => {
@@ -283,29 +280,29 @@ function PbxDetail(props: {
       title={v.name}
       subtitle={
         <>
-          {v.system ? `${v.system.device_name} · ${v.system.model_name} · firmware ${v.system.firmware_version} · ligado há ${uptime(v.system.up_time)} · ` : ""}
+          {v.system ? t("{device_name} · {model_name} · firmware {firmware_version} · ligado há {up_time}", { device_name: v.system.device_name, model_name: v.system.model_name, firmware_version: v.system.firmware_version, up_time: uptime(v.system.up_time) }) + " · " : ""}
           <span className="mono">{v.url}</span>
-          {v.live ? " · eventos ao vivo" : " · atualiza a cada minuto"}
+          {v.live ? t(" · eventos ao vivo") : t(" · atualiza a cada minuto")}
         </>
       }
       actions={
         <>
           <button type="button" className="btn btn--sm" onClick={props.onRefresh}>
-            <RefreshCw size={14} aria-hidden /> Atualizar
+            <RefreshCw size={14} aria-hidden />{" "}{t("Atualizar")}
           </button>
           <button type="button" className="btn btn--sm" onClick={props.onEdit}>
-            <Pencil size={14} aria-hidden /> Editar
+            <Pencil size={14} aria-hidden />{" "}{t("Editar")}
           </button>
           {confirm ? (
             <button type="button" className="btn btn--sm btn--danger" onClick={props.onDelete}>
-              Confirmar remoção
+              {t("Confirmar remoção")}
             </button>
           ) : (
-            <button type="button" className="icon-btn" onClick={() => setConfirm(true)} aria-label="Remover PABX" title="Remover">
+            <button type="button" className="icon-btn" onClick={() => setConfirm(true)} aria-label={t("Remover PABX")} title={t("Remover")}>
               <Trash2 size={15} aria-hidden />
             </button>
           )}
-          <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar">
+          <button type="button" className="icon-btn" onClick={props.onClose} aria-label={t("Fechar")}>
             <X size={16} aria-hidden />
           </button>
         </>
@@ -313,15 +310,15 @@ function PbxDetail(props: {
     >
       {v.error && <p className="error">{v.error}</p>}
       <Tabs
-        label="Detalhes do PABX"
+        label={t("Detalhes do PABX")}
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: "saude", label: "Saúde" },
-          { id: "troncos", label: `Troncos (${v.trunks_monitored}/${v.trunks.length})` },
-          { id: "ramais", label: `Ramais (${v.watched_total} vigiados)` },
-          { id: "eventos", label: "Eventos" },
-          { id: "config", label: "O que monitorar" },
+          { id: "saude", label: t("Saúde") },
+          { id: "troncos", label: t("Troncos ({trunks_monitored}/{length})", { trunks_monitored: v.trunks_monitored, length: v.trunks.length }) },
+          { id: "ramais", label: t("Ramais ({watched_total} vigiados)", { watched_total: v.watched_total }) },
+          { id: "eventos", label: t("Eventos") },
+          { id: "config", label: t("O que monitorar") },
         ]}
       />
       {tab === "saude" && <Health v={v} cfg={props.cfg} onMtr={props.onMtr} />}
@@ -331,42 +328,42 @@ function PbxDetail(props: {
           <table className="table">
             <thead>
               <tr>
-                <th>Monitorar</th>
-                <th>Tronco</th>
-                <th>Tipo</th>
-                <th>Servidor</th>
-                <th>Estado</th>
-                <th aria-label="Ações" />
+                <th>{t("Monitorar")}</th>
+                <th>{t("Tronco")}</th>
+                <th>{t("Tipo")}</th>
+                <th>{t("Servidor")}</th>
+                <th>{t("Estado")}</th>
+                <th aria-label={t("Ações")} />
               </tr>
             </thead>
             <tbody>
-              {v.trunks.map((t) => (
-                <tr key={t.id} className={t.bad && t.monitored ? "row--bad" : t.monitored ? undefined : "row--off"}>
+              {v.trunks.map((tg) => (
+                <tr key={tg.id} className={tg.bad && tg.monitored ? "row--bad" : tg.monitored ? undefined : "row--off"}>
                   <td>
                     <input
                       type="checkbox"
                       className="check__box"
-                      checked={t.monitored}
+                      checked={tg.monitored}
                       disabled={!props.cfg.alert_trunks}
-                      aria-label={`Monitorar ${t.name}`}
+                      aria-label={t("Monitorar {name}", { name: tg.name })}
                       onChange={(e) => {
                         const c = props.cfg.checks;
                         const current = c.trunks_all ? v.trunks.map((x) => x.name) : c.trunks;
-                        const list = e.target.checked ? [...new Set([...current, t.name])] : current.filter((n) => n !== t.name);
+                        const list = e.target.checked ? [...new Set([...current, tg.name])] : current.filter((n) => n !== tg.name);
                         void props.onSaveCfg({ ...props.cfg, checks: { ...c, trunks_all: false, trunks: list } });
                       }}
                     />
                   </td>
-                  <td className="strong">{t.name}</td>
-                  <td>{{ register: "Registro", peer: "Peer", account: "Conta", webtrunk: "WebRTC" }[t.kind] ?? t.kind}</td>
-                  <td className="mono small">{t.host || "—"}</td>
+                  <td className="strong">{tg.name}</td>
+                  <td>{{ register: t("Registro"), peer: t("Peer"), account: t("Conta"), webtrunk: t("WebRTC") }[tg.kind] ?? tg.kind}</td>
+                  <td className="mono small">{tg.host || "—"}</td>
                   <td>
-                    <Pill level={t.bad ? "critical" : t.status === 44 || t.status === 0 ? "no_data" : "ok"}>{t.label}</Pill>
+                    <Pill level={tg.bad ? "critical" : tg.status === 44 || tg.status === 0 ? "no_data" : "ok"}>{tg.label}</Pill>
                   </td>
                   <td>
-                    {t.host && (
+                    {tg.host && (
                       <div className="row-actions">
-                        <button type="button" className="icon-btn" onClick={() => props.onMtr(t.host.split(":")[0])} aria-label={`MTR até ${t.host}`} title="MTR até o servidor do tronco (deste computador)">
+                        <button type="button" className="icon-btn" onClick={() => props.onMtr(tg.host.split(":")[0])} aria-label={t("MTR até {host}", { host: tg.host })} title={t("MTR até o servidor do tronco (deste computador)")}>
                           <Route size={14} aria-hidden />
                         </button>
                       </div>
@@ -377,7 +374,7 @@ function PbxDetail(props: {
               {!v.trunks.length && (
                 <tr>
                   <td colSpan={6} className="muted">
-                    Nenhum tronco.
+                    {t("Nenhum tronco.")}
                   </td>
                 </tr>
               )}
@@ -388,28 +385,28 @@ function PbxDetail(props: {
       {tab === "ramais" && (
         <>
           <div className="toolbar">
-            <div className="segmented" role="radiogroup" aria-label="Filtro">
+            <div className="segmented" role="radiogroup" aria-label={t("Filtro")}>
               {(["todos", "online", "offline", "vigiados"] as const).map((f) => (
                 <button key={f} type="button" role="radio" aria-checked={filter === f} className="segmented__opt" onClick={() => setFilter(f)}>
-                  {{ todos: "Todos", online: "Online", offline: "Offline", vigiados: "Vigiados" }[f]}
+                  {{ todos: t("Todos"), online: t("Online"), offline: t("Offline"), vigiados: t("Vigiados") }[f]}
                 </button>
               ))}
             </div>
             <label className="search search--sm">
               <Search size={15} aria-hidden />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ramal ou nome" aria-label="Buscar ramal" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Ramal ou nome")} aria-label={t("Buscar ramal")} />
             </label>
-            <span className="muted small">★ = alerta quando o telefone SIP desregistrar</span>
+            <span className="muted small">{t("★ = alerta quando o telefone SIP desregistrar")}</span>
           </div>
           <div className="table-wrap table-wrap--tall">
             <table className="table table--dense">
               <thead>
                 <tr>
-                  <th aria-label="Vigiar" />
-                  <th>Ramal</th>
-                  <th>Telefone SIP</th>
-                  <th>Linkus</th>
-                  <th>Presença</th>
+                  <th aria-label={t("Vigiar")} />
+                  <th>{t("Ramal")}</th>
+                  <th>{t("Telefone SIP")}</th>
+                  <th>{t("Linkus")}</th>
+                  <th>{t("Presença")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -418,7 +415,7 @@ function PbxDetail(props: {
                   return (
                     <tr key={e.number} className={watched && !e.sip ? "row--warn" : undefined}>
                       <td>
-                        <button type="button" className={`star${watched ? " star--on" : ""}`} onClick={() => props.onWatch(e.number)} aria-pressed={watched} aria-label={watched ? `Parar de vigiar ${e.number}` : `Vigiar ${e.number}`} title={watched ? "Vigiado: alerta se desregistrar" : "Vigiar este ramal"}>
+                        <button type="button" className={`star${watched ? " star--on" : ""}`} onClick={() => props.onWatch(e.number)} aria-pressed={watched} aria-label={watched ? t("Parar de vigiar {number}", { number: e.number }) : t("Vigiar {number}", { number: e.number })} title={watched ? t("Vigiado: alerta se desregistrar") : t("Vigiar este ramal")}>
                           <Star size={15} aria-hidden />
                         </button>
                       </td>
@@ -434,25 +431,25 @@ function PbxDetail(props: {
                             <Check size={13} aria-hidden /> <span className="mono">{e.sip_ip ?? "registrado"}</span>
                           </span>
                         ) : (
-                          <span className="reg">não registrado</span>
+                          <span className="reg">{t("não registrado")}</span>
                         )}
                       </td>
                       <td>
                         <span className="chips">
-                          {e.linkus_desktop && <span className="chip">Desktop</span>}
-                          {e.linkus_mobile && <span className="chip">Celular</span>}
-                          {e.linkus_web && <span className="chip">Web</span>}
+                          {e.linkus_desktop && <span className="chip">{t("Desktop")}</span>}
+                          {e.linkus_mobile && <span className="chip">{t("Celular")}</span>}
+                          {e.linkus_web && <span className="chip">{t("Web")}</span>}
                           {!e.linkus_desktop && !e.linkus_mobile && !e.linkus_web && <span className="muted">—</span>}
                         </span>
                       </td>
-                      <td className="small">{presence[e.presence] ?? e.presence}</td>
+                      <td className="small">{presence[e.presence] ? t(presence[e.presence]) : e.presence}</td>
                     </tr>
                   );
                 })}
                 {!exts.length && (
                   <tr>
                     <td colSpan={5} className="muted">
-                      Nenhum ramal neste filtro.
+                      {t("Nenhum ramal neste filtro.")}
                     </td>
                   </tr>
                 )}
@@ -466,14 +463,14 @@ function PbxDetail(props: {
           {events.map((e) => (
             <li key={e.id}>
               <span className="mono muted small">{dateTime(e.ts * 1000)}</span>
-              <Pill level={e.level}>{e.kind === "recovered" ? "Normalizou" : statusText[e.level]}</Pill>
+              <Pill level={e.level}>{e.kind === "recovered" ? t("Normalizou") : t(statusText[e.level])}</Pill>
               <span>
                 <span className="strong">{e.title.replace(`${v.name}: `, "")}</span>
                 {e.detail && <span className="muted"> — {e.detail}</span>}
               </span>
             </li>
           ))}
-          {!events.length && <li className="muted">Nenhum evento ainda. Quedas e normalizações de troncos e ramais vigiados aparecem aqui.</li>}
+          {!events.length && <li className="muted">{t("Nenhum evento ainda. Quedas e normalizações de troncos e ramais vigiados aparecem aqui.")}</li>}
         </ul>
       )}
     </Section>
@@ -481,12 +478,12 @@ function PbxDetail(props: {
 }
 
 const presence: Record<string, string> = {
-  available: "Disponível",
-  away: "Ausente",
-  business_trip: "Viagem",
-  do_not_disturb: "Não perturbe",
-  lunch: "Almoço",
-  off_work: "Fora do expediente",
+  available: N_("Disponível"),
+  away: N_("Ausente"),
+  business_trip: N_("Viagem"),
+  do_not_disturb: N_("Não perturbe"),
+  lunch: N_("Almoço"),
+  off_work: N_("Fora do expediente"),
 };
 
 function PbxEditor(props: { pbx: PbxConfig; onSave: (p: PbxConfig) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }) {
@@ -503,7 +500,7 @@ function PbxEditor(props: { pbx: PbxConfig; onSave: (p: PbxConfig) => Promise<vo
     setMsg(null);
     try {
       const r = await yeastar.test({ id: p.id || null, url: p.url, clientId: p.client_id, clientSecret: p.client_secret, insecureTls: p.insecure_tls });
-      setMsg({ ok: true, text: `Conectado: ${r.system.model_name} ${r.system.firmware_version} (${r.system.device_name}) · ${r.trunks} troncos · ${r.extensions} ramais · ${r.base_url}` });
+      setMsg({ ok: true, text: t("Conectado: {model_name} {firmware_version} ({device_name}) · {trunks} troncos · {extensions} ramais · {base_url}", { model_name: r.system.model_name, firmware_version: r.system.firmware_version, device_name: r.system.device_name, trunks: r.trunks, extensions: r.extensions, base_url: r.base_url }) });
       if (!p.name.trim()) set({ name: r.system.device_name });
     } catch (e) {
       setMsg({ ok: false, text: errorText(e) });
@@ -525,13 +522,13 @@ function PbxEditor(props: { pbx: PbxConfig; onSave: (p: PbxConfig) => Promise<vo
 
   return (
     <div className="drawer-backdrop" onClick={props.onClose}>
-      <aside className="drawer drawer--form" role="dialog" aria-modal="true" aria-label={isNew ? "Adicionar PABX" : `Editar ${p.name}`} onClick={(e) => e.stopPropagation()}>
+      <aside className="drawer drawer--form" role="dialog" aria-modal="true" aria-label={isNew ? t("Adicionar PABX") : t("Editar {name}", { name: p.name })} onClick={(e) => e.stopPropagation()}>
         <header className="drawer__head">
           <div>
-            <span className="muted">Yeastar P-Series</span>
-            <h2 className="display-23">{isNew ? "Adicionar PABX" : p.name}</h2>
+            <span className="muted">{t("Yeastar P-Series")}</span>
+            <h2 className="display-23">{isNew ? t("Adicionar PABX") : p.name}</h2>
           </div>
-          <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar">
+          <button type="button" className="icon-btn" onClick={props.onClose} aria-label={t("Fechar")}>
             <X size={18} aria-hidden />
           </button>
         </header>
@@ -544,64 +541,64 @@ function PbxEditor(props: { pbx: PbxConfig; onSave: (p: PbxConfig) => Promise<vo
         >
           <div className="form-grid">
             <label className="field">
-              <span>Nome</span>
-              <input className="input" value={p.name} onChange={(e) => set({ name: e.target.value })} placeholder="Cliente X — Matriz" />
+              <span>{t("Nome")}</span>
+              <input className="input" value={p.name} onChange={(e) => set({ name: e.target.value })} placeholder={t("Cliente X — Matriz")} />
             </label>
             <label className="field">
-              <span>Grupo / cliente</span>
-              <input className="input" value={p.group} onChange={(e) => set({ group: e.target.value })} placeholder="Cliente X" />
+              <span>{t("Grupo / cliente")}</span>
+              <input className="input" value={p.group} onChange={(e) => set({ group: e.target.value })} placeholder={t("Cliente X")} />
             </label>
             <label className="field form-grid__wide">
-              <span>Endereço do PABX (porta 8088 se não informar)</span>
-              <input className="input mono" value={p.url} onChange={(e) => set({ url: e.target.value })} placeholder="pabx.cliente.com.br ou https://200.0.0.10:8088" />
+              <span>{t("Endereço do PABX (porta 8088 se não informar)")}</span>
+              <input className="input mono" value={p.url} onChange={(e) => set({ url: e.target.value })} placeholder={t("pabx.cliente.com.br ou https://200.0.0.10:8088")} />
             </label>
             <label className="field">
-              <span>Client ID</span>
+              <span>{t("Client ID")}</span>
               <input className="input mono" value={p.client_id} onChange={(e) => set({ client_id: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
-              <span>Client Secret</span>
+              <span>{t("Client Secret")}</span>
               <input className="input mono" type="password" value={p.client_secret} onChange={(e) => set({ client_secret: e.target.value })} autoComplete="new-password" />
             </label>
           </div>
           <label className="check">
             <input type="checkbox" checked={p.insecure_tls} onChange={(e) => set({ insecure_tls: e.target.checked })} />
-            Aceitar o certificado próprio do PABX (padrão de fábrica do Software Edition)
+            {t("Aceitar o certificado próprio do PABX (padrão de fábrica do Software Edition)")}
           </label>
           <label className="check">
             <input type="checkbox" checked={p.alert_trunks} onChange={(e) => set({ alert_trunks: e.target.checked })} />
-            Alertar quando um tronco cair
+            {t("Alertar quando um tronco cair")}
           </label>
           <label className="check">
             <input type="checkbox" checked={p.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-            Acompanhar este PABX
+            {t("Acompanhar este PABX")}
           </label>
           <label className="field">
-            <span>Ramais vigiados (alerta se o telefone SIP desregistrar)</span>
+            <span>{t("Ramais vigiados (alerta se o telefone SIP desregistrar)")}</span>
             <input className="input mono" value={watch} onChange={(e) => setWatch(e.target.value)} placeholder="1000, 1001, 2000" />
           </label>
           <p className="muted small">
-            Client ID e Secret ficam em <b>Integrações → API</b> no PABX. O Secret fica guardado separado, só neste computador. Muitas tentativas com credencial errada fazem o PABX bloquear o IP — por isso o app espera 15 min antes de tentar de novo.
+            {rich("Client ID e Secret ficam em <b>Integrações → API</b> no PABX. O Secret fica guardado separado, só neste computador. Muitas tentativas com credencial errada fazem o PABX bloquear o IP — por isso o app espera 15 min antes de tentar de novo.")}
           </p>
           {msg && <p className={msg.ok ? "txt--ok small" : "error small"}>{msg.text}</p>}
           <div className="toolbar">
             <button type="button" className="btn" onClick={test} disabled={busy != null || !p.url.trim() || !p.client_id.trim() || !p.client_secret}>
-              {busy === "test" && <Loader2 size={14} className="spin" aria-hidden />} Testar conexão
+              {busy === "test" && <Loader2 size={14} className="spin" aria-hidden />}{" "}{t("Testar conexão")}
             </button>
             <button type="submit" className="btn btn--primary" disabled={busy != null}>
-              {busy === "save" && <Loader2 size={14} className="spin" aria-hidden />} Salvar
+              {busy === "save" && <Loader2 size={14} className="spin" aria-hidden />}{" "}{t("Salvar")}
             </button>
             <button type="button" className="btn btn--ghost" onClick={props.onClose}>
-              Cancelar
+              {t("Cancelar")}
             </button>
             {props.onDelete &&
               (confirmDel ? (
                 <button type="button" className="btn btn--danger push-right" onClick={() => void props.onDelete?.()}>
-                  <Trash2 size={14} aria-hidden /> Confirmar: remover este PABX
+                  <Trash2 size={14} aria-hidden />{" "}{t("Confirmar: remover este PABX")}
                 </button>
               ) : (
                 <button type="button" className="btn btn--ghost push-right" onClick={() => setConfirmDel(true)}>
-                  <Trash2 size={14} aria-hidden /> Remover PABX
+                  <Trash2 size={14} aria-hidden />{" "}{t("Remover PABX")}
                 </button>
               ))}
           </div>
@@ -611,7 +608,7 @@ function PbxEditor(props: { pbx: PbxConfig; onSave: (p: PbxConfig) => Promise<vo
   );
 }
 
-const infraLabel: Record<string, string> = { vm: "VM (ping)", rota: "Rota até a VM", web: "Portal web/API", sip: "Serviço SIP" };
+const infraLabel: Record<string, string> = { vm: N_("VM (ping)"), rota: N_("Rota até a VM"), web: N_("Portal web/API"), sip: N_("Serviço SIP") };
 
 function Spark({ values }: { values: (number | null)[] }) {
   const max = Math.max(10, ...values.map((x) => x ?? 0));
@@ -625,14 +622,14 @@ function Spark({ values }: { values: (number | null)[] }) {
   );
 }
 
-function sub(t: MonitorTargetView): string {
-  const l = t.last;
-  if (!l) return "aguardando a primeira verificação";
+function sub(tg: MonitorTargetView): string {
+  const l = tg.last;
+  if (!l) return t("aguardando a primeira verificação");
   if (!l.ok) return l.reason || l.detail;
-  if (t.kind === "ping") return `perda ${br(l.loss, 1)}% · jitter ${br(l.jitter, 1)} ms · MOS ${br(l.mos, 1)}`;
-  if (t.kind === "tcp") {
+  if (tg.kind === "ping") return t("perda {loss}% · jitter {jitter} ms · MOS {mos}", { loss: br(l.loss, 1), jitter: br(l.jitter, 1), mos: br(l.mos, 1) });
+  if (tg.kind === "tcp") {
     const days = l.extra?.cert_days as number | undefined;
-    return days != null ? `HTTPS ok · certificado vence em ${days} dias` : l.detail;
+    return days != null ? t("HTTPS ok · certificado vence em {days} dias", { days }) : l.detail;
   }
   return l.reason ? `${l.detail} · ${l.reason}` : l.detail;
 }
@@ -648,56 +645,56 @@ function Health({ v, cfg, onMtr }: { v: PbxView; cfg: PbxConfig; onMtr: (host: s
       <div className="health">
         <div className={`hcard hcard--${apiLevel}`}>
           <span className="hcard__head">
-            <span className="tile__label">API Yeastar</span>
-            <Pill level={apiLevel}>{v.error ? "Falhou" : v.last_poll ? "Respondendo" : "Conectando"}</Pill>
+            <span className="tile__label">{t("API Yeastar")}</span>
+            <Pill level={apiLevel}>{v.error ? t("Falhou") : v.last_poll ? t("Respondendo") : t("Conectando")}</Pill>
           </span>
           <span className="hcard__value">{msTxt(v.api_ms)}</span>
-          <span className="muted small">{v.error ?? (v.last_poll ? `consultada ${since(v.last_poll)}${v.live ? " · eventos ao vivo" : ""}` : "—")}</span>
+          <span className="muted small">{v.error ?? (v.last_poll ? t("consultada {when}", { when: since(v.last_poll) }) + (v.live ? t(" · eventos ao vivo") : "") : "—")}</span>
         </div>
-        {v.infra.map((t) => {
-          const key = t.id.split(":").pop() ?? "";
+        {v.infra.map((tg) => {
+          const key = tg.id.split(":").pop() ?? "";
           return (
-            <div key={t.id} className={`hcard hcard--${t.status}`}>
+            <div key={tg.id} className={`hcard hcard--${tg.status}`}>
               <span className="hcard__head">
-                <span className="tile__label">{infraLabel[key] ?? t.name}</span>
-                <Pill level={t.status === "no_data" && t.last && !t.last.ok ? "warning" : t.status}>{t.status === "no_data" ? (t.last && !t.last.ok ? "Confirmando" : "Aguardando") : t.last?.ok ? (t.status === "ok" ? "OK" : "Atenção") : "Fora"}</Pill>
+                <span className="tile__label">{infraLabel[key] ? t(infraLabel[key]) : tg.name}</span>
+                <Pill level={tg.status === "no_data" && tg.last && !tg.last.ok ? "warning" : tg.status}>{tg.status === "no_data" ? (tg.last && !tg.last.ok ? t("Confirmando") : t("Aguardando")) : tg.last?.ok ? (tg.status === "ok" ? "OK" : t("Atenção")) : t("Fora")}</Pill>
               </span>
-              <span className="hcard__value">{t.last?.ok ? msTxt(t.last.ms) : t.last ? "—" : "…"}</span>
-              <span className="muted small">{sub(t)}</span>
-              <span className="mono muted small">{t.address}</span>
-              {t.spark.length > 0 && <Spark values={t.spark} />}
-              {t.day.uptime != null && <span className="muted small">24 h: {br(t.day.uptime, t.day.uptime > 0 && t.day.uptime < 100 ? 2 : 0)}% disponível</span>}
+              <span className="hcard__value">{tg.last?.ok ? msTxt(tg.last.ms) : tg.last ? "—" : "…"}</span>
+              <span className="muted small">{sub(tg)}</span>
+              <span className="mono muted small">{tg.address}</span>
+              {tg.spark.length > 0 && <Spark values={tg.spark} />}
+              {tg.day.uptime != null && <span className="muted small">{t("24 h: {uptime}% disponível", { uptime: br(tg.day.uptime, tg.day.uptime > 0 && tg.day.uptime < 100 ? 2 : 0) })}</span>}
             </div>
           );
         })}
         <div className={`hcard hcard--${v.trunks_bad ? "critical" : v.trunks_monitored ? "ok" : "no_data"}`}>
           <span className="hcard__head">
-            <span className="tile__label">Troncos monitorados</span>
+            <span className="tile__label">{t("Troncos monitorados")}</span>
           </span>
           <span className="hcard__value">{v.trunks_monitored ? `${v.trunks_monitored - v.trunks_bad}/${v.trunks_monitored}` : "—"}</span>
           <span className="muted small">
-            {v.trunks.filter((t) => t.monitored).map((t) => `${t.name}: ${t.label}`).join(" · ") || (cfg.alert_trunks ? "nenhum selecionado" : "alerta de tronco desligado")}
+            {v.trunks.filter((tg) => tg.monitored).map((tg) => `${tg.name}: ${tg.label}`).join(" · ") || (cfg.alert_trunks ? t("nenhum selecionado") : t("alerta de tronco desligado"))}
           </span>
         </div>
         <div className={`hcard hcard--${v.watched_online < v.watched_total ? "warning" : v.watched_total ? "ok" : "no_data"}`}>
           <span className="hcard__head">
-            <span className="tile__label">Ramais vigiados</span>
+            <span className="tile__label">{t("Ramais vigiados")}</span>
           </span>
           <span className="hcard__value">{v.watched_total ? `${v.watched_online}/${v.watched_total}` : "—"}</span>
           <span className="muted small">
             {v.watched_total
-              ? v.extensions.filter((e) => v.watch.includes(e.number) && !(cfg.checks.ext_any_device ? e.sip || e.linkus_desktop || e.linkus_mobile || e.linkus_web : e.sip)).map((e) => `${e.number} sem registro`).join(" · ") || "todos registrados"
-              : "marque com ★ na aba Ramais"}
+              ? v.extensions.filter((e) => v.watch.includes(e.number) && !(cfg.checks.ext_any_device ? e.sip || e.linkus_desktop || e.linkus_mobile || e.linkus_web : e.sip)).map((e) => t("{number} sem registro", { number: e.number })).join(" · ") || t("todos registrados")
+              : t("marque com ★ na aba Ramais")}
           </span>
         </div>
       </div>
       {rota && (
         <div className="route-box">
           <div className="toolbar">
-            <span className="strong">Rota até a VM</span>
-            <span className="muted small">{rota.last ? `medida ${since(rota.last_ts ?? 0)} · a cada 5 min` : "primeira medição em andamento (≈10 s)"}</span>
+            <span className="strong">{t("Rota até a VM")}</span>
+            <span className="muted small">{rota.last ? t("medida {v0} · a cada 5 min", { v0: since(rota.last_ts ?? 0) }) : t("primeira medição em andamento (≈10 s)")}</span>
             <button type="button" className="btn btn--sm push-right" onClick={() => onMtr(vmHost)}>
-              <Route size={14} aria-hidden /> MTR ao vivo
+              <Route size={14} aria-hidden />{" "}{t("MTR ao vivo")}
             </button>
           </div>
           {hops.length > 0 && (
@@ -706,9 +703,9 @@ function Health({ v, cfg, onMtr }: { v: PbxView; cfg: PbxConfig; onMtr: (host: s
                 <thead>
                   <tr>
                     <th className="num">#</th>
-                    <th>Salto</th>
-                    <th className="num">Perda</th>
-                    <th className="num">Média</th>
+                    <th>{t("Salto")}</th>
+                    <th className="num">{t("Perda")}</th>
+                    <th className="num">{t("Média")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -755,7 +752,7 @@ function Checks({ cfg, v, onSave }: { cfg: PbxConfig; v: PbxView; onSave: (p: Pb
     setMsg(null);
     try {
       await onSave({ ...cfg, alert_trunks: alertTrunks, checks: c });
-      setMsg({ ok: true, text: "Salvo. As verificações novas começam em instantes." });
+      setMsg({ ok: true, text: t("Salvo. As verificações novas começam em instantes.") });
     } catch (e) {
       setMsg({ ok: false, text: errorText(e) });
     } finally {
@@ -772,99 +769,99 @@ function Checks({ cfg, v, onSave }: { cfg: PbxConfig; v: PbxView; onSave: (p: Pb
       }}
     >
       <section className="settings-block">
-        <h3 className="strong">Servidor (VM)</h3>
+        <h3 className="strong">{t("Servidor (VM)")}</h3>
         <label className="field">
-          <span>IP ou nome da VM para ping, rota e SIP</span>
+          <span>{t("IP ou nome da VM para ping, rota e SIP")}</span>
           <input className="input mono" value={c.vm_host} onChange={(e) => set({ vm_host: e.target.value })} placeholder={host} />
         </label>
         <div className="check-grid">
           <label className="check">
             <input type="checkbox" checked={c.ping} onChange={(e) => set({ ping: e.target.checked })} />
             <span>
-              <b>VM respondendo</b> — ping a cada 30 s: latência, perda, jitter e MOS
+              <b>{t("VM respondendo")}</b>{" "}{t("— ping a cada 30 s: latência, perda, jitter e MOS")}
             </span>
           </label>
           <label className="check">
             <input type="checkbox" checked={c.route} onChange={(e) => set({ route: e.target.checked })} />
             <span>
-              <b>Rota até a VM</b> — MTR a cada 5 min; avisa perda no caminho e quando a rota muda
+              <b>{t("Rota até a VM")}</b>{" "}{t("— MTR a cada 5 min; avisa perda no caminho e quando a rota muda")}
             </span>
           </label>
           <label className="check">
             <input type="checkbox" checked={c.web} onChange={(e) => set({ web: e.target.checked })} />
             <span>
-              <b>Portal web/API</b> — porta do PABX aberta e validade do certificado HTTPS
+              <b>{t("Portal web/API")}</b>{" "}{t("— porta do PABX aberta e validade do certificado HTTPS")}
             </span>
           </label>
           <label className="check">
             <input type="checkbox" checked={c.sip} onChange={(e) => set({ sip: e.target.checked })} />
             <span>
-              <b>Serviço SIP</b> — o PABX responde SIP (OPTIONS) a cada 30 s
+              <b>{t("Serviço SIP")}</b>{" "}{t("— o PABX responde SIP (OPTIONS) a cada 30 s")}
             </span>
           </label>
         </div>
         {c.sip && (
           <div className="toolbar">
-            <TransportPicker value={c.sip_transport} onChange={(t) => set({ sip_transport: t })} />
+            <TransportPicker value={c.sip_transport} onChange={(tg) => set({ sip_transport: tg })} />
             <label className="field field--inline field--narrow">
-              <span>Porta</span>
+              <span>{t("Porta")}</span>
               <input className="input input--sm mono" type="number" min={0} max={65535} value={c.sip_port || ""} placeholder={c.sip_transport === "tls" ? "5061" : "5060"} onChange={(e) => set({ sip_port: Number(e.target.value) || 0 })} />
             </label>
           </div>
         )}
       </section>
       <section className="settings-block">
-        <h3 className="strong">Troncos</h3>
+        <h3 className="strong">{t("Troncos")}</h3>
         <label className="check">
           <input type="checkbox" checked={alertTrunks} onChange={(e) => setAlertTrunks(e.target.checked)} />
-          Alertar queda de tronco
+          {t("Alertar queda de tronco")}
         </label>
         {alertTrunks && (
-          <div className="segmented" role="radiogroup" aria-label="Quais troncos">
+          <div className="segmented" role="radiogroup" aria-label={t("Quais troncos")}>
             <button type="button" role="radio" aria-checked={c.trunks_all} className="segmented__opt" onClick={() => set({ trunks_all: true })}>
-              Todos os troncos
+              {t("Todos os troncos")}
             </button>
-            <button type="button" role="radio" aria-checked={!c.trunks_all} className="segmented__opt" onClick={() => set({ trunks_all: false, trunks: c.trunks.length ? c.trunks : v.trunks.map((t) => t.name) })}>
-              Só os selecionados
+            <button type="button" role="radio" aria-checked={!c.trunks_all} className="segmented__opt" onClick={() => set({ trunks_all: false, trunks: c.trunks.length ? c.trunks : v.trunks.map((tg) => tg.name) })}>
+              {t("Só os selecionados")}
             </button>
           </div>
         )}
         {alertTrunks && !c.trunks_all && (
           <div className="check-grid">
-            {v.trunks.map((t) => (
-              <label key={t.id} className="check">
-                <input type="checkbox" checked={c.trunks.includes(t.name)} onChange={(e) => set({ trunks: e.target.checked ? [...c.trunks, t.name] : c.trunks.filter((n) => n !== t.name) })} />
-                {t.name} <span className="muted small">{t.host}</span>
+            {v.trunks.map((tg) => (
+              <label key={tg.id} className="check">
+                <input type="checkbox" checked={c.trunks.includes(tg.name)} onChange={(e) => set({ trunks: e.target.checked ? [...c.trunks, tg.name] : c.trunks.filter((n) => n !== tg.name) })} />
+                {tg.name} <span className="muted small">{tg.host}</span>
               </label>
             ))}
           </div>
         )}
       </section>
       <section className="settings-block">
-        <h3 className="strong">Ramais</h3>
-        <p className="muted small">Escolha os ramais vigiados com ★ na aba Ramais ({cfg.watch.length} hoje).</p>
+        <h3 className="strong">{t("Ramais")}</h3>
+        <p className="muted small">{t("Escolha os ramais vigiados com ★ na aba Ramais ({length} hoje).", { length: cfg.watch.length })}</p>
         <label className="check">
           <input type="checkbox" checked={c.ext_any_device} onChange={(e) => set({ ext_any_device: e.target.checked })} />
-          Considerar registrado com qualquer aparelho (Linkus também), não só o telefone SIP
+          {t("Considerar registrado com qualquer aparelho (Linkus também), não só o telefone SIP")}
         </label>
       </section>
       <section className="settings-block">
-        <h3 className="strong">Limites</h3>
+        <h3 className="strong">{t("Limites")}</h3>
         <div className="form-grid">
           <label className="field">
-            <span>Latência — atenção (ms)</span>
+            <span>{t("Latência — atenção (ms)")}</span>
             <input className="input mono" type="number" value={th.warn_ms} onChange={(e) => setTh({ warn_ms: Number(e.target.value) })} />
           </label>
           <label className="field">
-            <span>Latência — crítico (ms)</span>
+            <span>{t("Latência — crítico (ms)")}</span>
             <input className="input mono" type="number" value={th.crit_ms} onChange={(e) => setTh({ crit_ms: Number(e.target.value) })} />
           </label>
           <label className="field">
-            <span>Perda — atenção (%)</span>
+            <span>{t("Perda — atenção (%)")}</span>
             <input className="input mono" type="number" step="0.5" value={th.warn_loss} onChange={(e) => setTh({ warn_loss: Number(e.target.value) })} />
           </label>
           <label className="field">
-            <span>Perda — crítico (%)</span>
+            <span>{t("Perda — crítico (%)")}</span>
             <input className="input mono" type="number" step="0.5" value={th.crit_loss} onChange={(e) => setTh({ crit_loss: Number(e.target.value) })} />
           </label>
         </div>
@@ -872,7 +869,7 @@ function Checks({ cfg, v, onSave }: { cfg: PbxConfig; v: PbxView; onSave: (p: Pb
       {msg && <p className={msg.ok ? "txt--ok small" : "error small"}>{msg.text}</p>}
       <div className="toolbar">
         <button type="submit" className="btn btn--primary" disabled={busy}>
-          {busy ? <Loader2 size={14} className="spin" aria-hidden /> : <Save size={14} aria-hidden />} Salvar monitoramento
+          {busy ? <Loader2 size={14} className="spin" aria-hidden /> : <Save size={14} aria-hidden />}{" "}{t("Salvar monitoramento")}
         </button>
       </div>
     </form>

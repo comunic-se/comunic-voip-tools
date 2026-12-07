@@ -5,6 +5,7 @@ import { Discador } from "./voip/Discador";
 import { Registro } from "./voip/Registro";
 import { Qualify } from "./voip/Qualify";
 import { SessaoUdp } from "./voip/SessaoUdp";
+import { t } from "../i18n";
 
 type Tab = "discador" | "registro" | "qualify" | "nat";
 const tabs: Tab[] = ["discador", "registro", "qualify", "nat"];
@@ -51,10 +52,10 @@ export function Voip() {
           value={tab}
           onChange={change}
           tabs={[
-            { id: "discador", label: "Discador", icon: <Phone size={16} aria-hidden /> },
-            { id: "registro", label: "Registro", icon: <KeyRound size={16} aria-hidden /> },
-            { id: "qualify", label: "Qualify", icon: <Activity size={16} aria-hidden /> },
-            { id: "nat", label: "NAT e sessão UDP", icon: <Timer size={16} aria-hidden /> },
+            { id: "discador", label: t("Discador"), icon: <Phone size={16} aria-hidden /> },
+            { id: "registro", label: t("Registro"), icon: <KeyRound size={16} aria-hidden /> },
+            { id: "qualify", label: t("Qualify"), icon: <Activity size={16} aria-hidden /> },
+            { id: "nat", label: t("NAT e sessão UDP"), icon: <Timer size={16} aria-hidden /> },
           ]}
         />
       </header>

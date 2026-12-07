@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Pencil, Phone, Search, Star, Trash2, UserPlus, X } from "lucide-react";
 import { errorText } from "../../../lib/core";
 import { notify, phone, type Contact, type DirectoryEntry } from "../../../lib/phone";
+import { t } from "../../../i18n";
 
 const empty: Contact = { id: "", name: "", number: "", company: "", note: "", favorite: false };
 
@@ -48,10 +49,10 @@ export function Contatos({ onPick, onCall }: { onPick: (n: string) => void; onCa
       <div className="plist__bar">
         <label className="search search--sm">
           <Search size={15} aria-hidden />
-          <span className="sr-only">Buscar contato</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nome ou número" />
+          <span className="sr-only">{t("Buscar contato")}</span>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Buscar nome ou número")} />
         </label>
-        <button type="button" className="icon-btn" onClick={() => setEdit({ ...empty })} aria-label="Novo contato" title="Novo contato">
+        <button type="button" className="icon-btn" onClick={() => setEdit({ ...empty })} aria-label={t("Novo contato")} title={t("Novo contato")}>
           <UserPlus size={15} aria-hidden />
         </button>
       </div>
@@ -60,7 +61,7 @@ export function Contatos({ onPick, onCall }: { onPick: (n: string) => void; onCa
 
       {mine.length === 0 && ext.length === 0 && (
         <p className="muted small plist__empty">
-          {q ? "Nada encontrado." : "Nenhum contato ainda. Com uma Yeastar no Monitor, os ramais dela aparecem aqui com a presença."}
+          {q ? t("Nada encontrado.") : t("Nenhum contato ainda. Com uma Yeastar no Monitor, os ramais dela aparecem aqui com a presença.")}
         </p>
       )}
       <ul className="plist__items">
@@ -78,10 +79,10 @@ export function Contatos({ onPick, onCall }: { onPick: (n: string) => void; onCa
                 </span>
               </span>
             </button>
-            <button type="button" className="icon-btn" onClick={() => setEdit(c)} aria-label={`Editar ${c.name}`} title="Editar">
+            <button type="button" className="icon-btn" onClick={() => setEdit(c)} aria-label={t("Editar {name}", { name: c.name })} title={t("Editar")}>
               <Pencil size={14} aria-hidden />
             </button>
-            <button type="button" className="icon-btn" onClick={() => onCall(c.number)} aria-label={`Ligar para ${c.name}`} title="Ligar">
+            <button type="button" className="icon-btn" onClick={() => onCall(c.number)} aria-label={t("Ligar para {name}", { name: c.name })} title={t("Ligar")}>
               <Phone size={15} aria-hidden />
             </button>
           </li>
@@ -89,12 +90,12 @@ export function Contatos({ onPick, onCall }: { onPick: (n: string) => void; onCa
       </ul>
       {ext.length > 0 && (
         <>
-          <p className="plist__group">Ramais da Yeastar</p>
+          <p className="plist__group">{t("Ramais da Yeastar")}</p>
           <ul className="plist__items">
             {ext.map((d) => (
               <li key={`${d.pbx_id}-${d.number}`} className="prow">
                 <button type="button" className="prow__main" onClick={() => onPick(d.number)}>
-                  <span className={`presence presence--${d.online ? "on" : "off"}`} title={d.online ? "Conectado" : "Desconectado"} aria-hidden />
+                  <span className={`presence presence--${d.online ? "on" : "off"}`} title={d.online ? t("Conectado") : t("Desconectado")} aria-hidden />
                   <span className="prow__text">
                     <span className="prow__name">
                       {d.name || d.number}
@@ -105,7 +106,7 @@ export function Contatos({ onPick, onCall }: { onPick: (n: string) => void; onCa
                     </span>
                   </span>
                 </button>
-                <button type="button" className="icon-btn" onClick={() => onCall(d.number)} aria-label={`Ligar para ${d.name || d.number}`} title="Ligar">
+                <button type="button" className="icon-btn" onClick={() => onCall(d.number)} aria-label={t("Ligar para {v0}", { v0: d.name || d.number })} title={t("Ligar")}>
                   <Phone size={15} aria-hidden />
                 </button>
               </li>
@@ -121,12 +122,12 @@ const dirsMany = (d: DirectoryEntry[]) => new Set(d.map((x) => x.pbx_id)).size >
 
 function presenceLabel(p: string) {
   const m: Record<string, string> = {
-    available: "disponível",
+    available: t("disponível"),
     away: "ausente",
-    business_trip: "em viagem",
-    do_not_disturb: "não perturbe",
-    lunch_break: "almoço",
-    off_work: "fora do expediente",
+    business_trip: t("em viagem"),
+    do_not_disturb: t("não perturbe"),
+    lunch_break: t("almoço"),
+    off_work: t("fora do expediente"),
   };
   return m[p] ?? (p || "—");
 }
@@ -143,16 +144,16 @@ function ContactForm({ c, onSave, onCancel }: { c: Contact; onSave: (c: Contact)
       }}
     >
       <div className="contact-form__head">
-        <span className="strong">{c.id ? "Editar contato" : "Novo contato"}</span>
-        <button type="button" className="icon-btn" onClick={onCancel} aria-label="Fechar">
+        <span className="strong">{c.id ? t("Editar contato") : t("Novo contato")}</span>
+        <button type="button" className="icon-btn" onClick={onCancel} aria-label={t("Fechar")}>
           <X size={15} aria-hidden />
         </button>
       </div>
-      <input className="input input--sm" value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nome" aria-label="Nome" autoFocus />
-      <input className="input input--sm mono" value={v.number} onChange={(e) => set({ number: e.target.value })} placeholder="Número ou ramal" aria-label="Número" />
-      <input className="input input--sm" value={v.company} onChange={(e) => set({ company: e.target.value })} placeholder="Empresa (opcional)" aria-label="Empresa" />
+      <input className="input input--sm" value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder={t("Nome")} aria-label={t("Nome")} autoFocus />
+      <input className="input input--sm mono" value={v.number} onChange={(e) => set({ number: e.target.value })} placeholder={t("Número ou ramal")} aria-label={t("Número")} />
+      <input className="input input--sm" value={v.company} onChange={(e) => set({ company: e.target.value })} placeholder={t("Empresa (opcional)")} aria-label={t("Empresa")} />
       <label className="check">
-        <input type="checkbox" checked={v.favorite} onChange={(e) => set({ favorite: e.target.checked })} /> Favorito (aparece primeiro)
+        <input type="checkbox" checked={v.favorite} onChange={(e) => set({ favorite: e.target.checked })} />{" "}{t("Favorito (aparece primeiro)")}
       </label>
       <div className="contact-form__actions">
         {c.id && (
@@ -166,11 +167,11 @@ function ContactForm({ c, onSave, onCancel }: { c: Contact; onSave: (c: Contact)
                 .catch((e) => notify("error", errorText(e)))
             }
           >
-            <Trash2 size={14} aria-hidden /> Excluir
+            <Trash2 size={14} aria-hidden />{" "}{t("Excluir")}
           </button>
         )}
         <button type="submit" className="btn btn--primary" disabled={!v.name.trim() || !v.number.trim()}>
-          Salvar
+          {t("Salvar")}
         </button>
       </div>
     </form>

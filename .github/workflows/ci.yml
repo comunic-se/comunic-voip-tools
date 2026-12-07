@@ -46,6 +46,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+          pnpm i18n:check
 
       - name: Formatação
         run: cargo fmt --all --check

@@ -1,5 +1,6 @@
 //! Transporte SIP: UDP, TCP e TLS, com o enquadramento de mensagens em fluxo (Content-Length).
 
+use crate::{tr, trf};
 use native_tls::{HandshakeError, TlsConnector, TlsStream};
 use serde::{Deserialize, Serialize};
 use std::io::{ErrorKind, Read, Write};
@@ -75,7 +76,7 @@ pub fn split_server(s: &str) -> (String, Option<u16>) {
 pub fn resolve(server: &str, t: Transport) -> Result<Target, String> {
     let (host, port) = split_server(server);
     if host.is_empty() {
-        return Err("Informe o endereço do PABX.".into());
+        return Err(tr!("Informe o endereço do PABX.", "Enter the PBX address.", "请填写 PBX 地址。").into());
     }
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Ok(Target { host, ip, port: port.unwrap_or(t.default_port()), srv: false });
@@ -103,7 +104,13 @@ pub fn resolve(server: &str, t: Transport) -> Result<Target, String> {
             }
         }
     }
-    let ip = resolve_v4(&host).ok_or_else(|| format!("Não foi possível resolver \"{host}\" (DNS)."))?;
+    let ip = resolve_v4(&host).ok_or_else(|| {
+        trf!(
+            "Não foi possível resolver \"{host}\" (DNS).",
+            "Could not resolve \"{host}\" (DNS).",
+            "无法解析“{host}”（DNS）。"
+        )
+    })?;
     Ok(Target { host, ip: IpAddr::V4(ip), port: port.unwrap_or(t.default_port()), srv: false })
 }
 
@@ -155,11 +162,22 @@ pub struct Conn {
 
 pub fn connect_error(e: &std::io::Error) -> String {
     match e.kind() {
-        ErrorKind::ConnectionRefused => "conexão recusada: a porta está fechada no servidor".into(),
-        ErrorKind::TimedOut | ErrorKind::WouldBlock => {
-            "sem resposta ao conectar: firewall bloqueando, endereço errado ou IP bloqueado pelo PABX".into()
+        ErrorKind::ConnectionRefused => tr!(
+            "conexão recusada: a porta está fechada no servidor",
+            "connection refused: the port is closed on the server",
+            "连接被拒绝：服务器上的端口已关闭"
+        )
+        .into(),
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => tr!(
+            "sem resposta ao conectar: firewall bloqueando, endereço errado ou IP bloqueado pelo PABX",
+            "no answer when connecting: firewall blocking, wrong address or IP blocked by the PBX",
+            "连接无响应：防火墙阻断、地址错误或 IP 被 PBX 封锁"
+        )
+        .into(),
+        ErrorKind::ConnectionReset => {
+            tr!("conexão derrubada pelo servidor", "connection dropped by the server", "连接被服务器断开")
+                .into()
         }
-        ErrorKind::ConnectionReset => "conexão derrubada pelo servidor".into(),
         _ => e.to_string(),
     }
 }
@@ -209,7 +227,12 @@ impl Conn {
                 };
                 let hs_err = |e: HandshakeError<TcpStream>| match e {
                     HandshakeError::Failure(e) => e.to_string(),
-                    HandshakeError::WouldBlock(_) => "o servidor não concluiu o TLS a tempo".to_string(),
+                    HandshakeError::WouldBlock(_) => tr!(
+                        "o servidor não concluiu o TLS a tempo",
+                        "the server did not complete TLS in time",
+                        "服务器未及时完成 TLS"
+                    )
+                    .to_string(),
                 };
                 let strict = TlsConnector::new().map_err(|e| e.to_string())?;
                 let (stream, info) = match strict.connect(&t.host, tcp()?) {
@@ -222,9 +245,9 @@ impl Conn {
                             .danger_accept_invalid_hostnames(true)
                             .build()
                             .map_err(|e| e.to_string())?;
-                        let s = loose
-                            .connect(&t.host, tcp()?)
-                            .map_err(|e| format!("falha no TLS: {}", hs_err(e)))?;
+                        let s = loose.connect(&t.host, tcp()?).map_err(|e| {
+                            trf!("falha no TLS: {}", "TLS failure: {}", "TLS 失败：{}", hs_err(e))
+                        })?;
                         (s, TlsInfo { verified: false, error: Some(why) })
                     }
                 };
@@ -247,7 +270,7 @@ impl Conn {
         if let Some(u) = &self.udp {
             return u.send(msg.as_bytes()).map(|_| ()).map_err(|e| connect_error(&e));
         }
-        self.stream.as_mut().map_or(Err("sem conexão".into()), |s| {
+        self.stream.as_mut().map_or(Err(tr!("sem conexão", "no connection", "无连接").into()), |s| {
             s.write_all(msg.as_bytes()).map_err(|e| connect_error(&e))
         })
     }

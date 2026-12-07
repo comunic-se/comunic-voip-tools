@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Moon, Search, Sun } from "lucide-react";
+import { Languages, Moon, Search, Sun } from "lucide-react";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { Inicio } from "./pages/Inicio";
 import { Rede } from "./pages/Rede";
@@ -13,6 +13,7 @@ import { installErrorLogging } from "./lib/log";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LogsDrawer } from "./components/LogsDrawer";
 import { CallPill, PhoneOverlay } from "./components/PhoneOverlay";
+import { LANGS, getLang, normalizeLang, setLang, t, useLang, type Lang } from "./i18n";
 
 type Theme = "escuro" | "claro";
 
@@ -46,6 +47,24 @@ export function App() {
       </div>
     ) : null;
   const [logsOpen, setLogsOpen] = useState(false);
+  // Idioma: redesenha tudo ao trocar (textos são traduzidos na hora de desenhar).
+  const lang = useLang();
+  const chooseLang = (l: Lang) => {
+    setLang(l);
+    core.setAppLanguage(l).catch(() => undefined);
+  };
+  useEffect(() => {
+    // O que vale é o que o app tem gravado (escolha no instalador ou na barra superior).
+    // Sem escolha ainda: fica o idioma do Windows, e o motor passa a usá-lo também.
+    core
+      .appLanguage()
+      .then((saved) => {
+        const l = normalizeLang(saved);
+        if (l) setLang(l);
+        else return core.setAppLanguage(getLang());
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -79,21 +98,31 @@ export function App() {
         <header className="topbar">
           <label className="search">
             <Search size={17} aria-hidden />
-            <span className="sr-only">Rodar teste ou buscar</span>
-            <input placeholder="Rodar teste ou buscar…  ex.: mtr 8.8.8.8" />
-            <kbd>Ctrl K</kbd>
+            <span className="sr-only">{t("Rodar teste ou buscar")}</span>
+            <input placeholder={t("Rodar teste ou buscar…  ex.: mtr 8.8.8.8")} />
+            <kbd>{t("Ctrl K")}</kbd>
           </label>
           <div className="topbar__right">
             <CallPill onDialer={onDialer} />
-            <button type="button" className="version-btn mono small" onClick={() => setLogsOpen(true)} title="Log de erros e diagnóstico do app" disabled={!version}>
-              {version ? `v${version}` : "modo navegador"}
+            <label className="lang-select" title={t("Idioma")}>
+              <Languages size={16} aria-hidden />
+              <select className="input input--sm" value={lang} onChange={(e) => chooseLang(e.target.value as Lang)} aria-label={t("Idioma")}>
+                {LANGS.map((l) => (
+                  <option key={l.id} value={l.id} lang={l.id}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="version-btn mono small" onClick={() => setLogsOpen(true)} title={t("Log de erros e diagnóstico do app")} disabled={!version}>
+              {version ? `v${version}` : t("modo navegador")}
             </button>
             <button
               type="button"
               className="icon-btn"
               onClick={() => setTheme(theme === "escuro" ? "claro" : "escuro")}
-              aria-label={theme === "escuro" ? "Usar tema claro" : "Usar tema escuro"}
-              title={theme === "escuro" ? "Tema claro" : "Tema escuro"}
+              aria-label={theme === "escuro" ? t("Usar tema claro") : t("Usar tema escuro")}
+              title={theme === "escuro" ? t("Tema claro") : t("Tema escuro")}
             >
               {theme === "escuro" ? <Sun size={17} aria-hidden /> : <Moon size={17} aria-hidden />}
             </button>

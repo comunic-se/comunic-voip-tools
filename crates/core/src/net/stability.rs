@@ -4,6 +4,7 @@
 //! se o gateway perde junto, é a rede local (cabo, Wi-Fi, switch); se só a internet perde,
 //! é o link/operadora; se só o PABX perde, é o caminho até ele.
 
+use crate::{tr, trf};
 use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
@@ -44,7 +45,11 @@ pub fn default_targets() -> Vec<TargetSpec> {
     if let Some(d) = dns::system_servers().into_iter().find(|d| d.is_ipv4()) {
         let host = d.to_string();
         if !v.iter().any(|t| t.host == host) && host != "1.1.1.1" && host != "8.8.8.8" {
-            v.push(TargetSpec { label: "DNS do sistema".into(), host, role: Role::Dns });
+            v.push(TargetSpec {
+                label: tr!("DNS do sistema", "System DNS", "系统 DNS").into(),
+                host,
+                role: Role::Dns,
+            });
         }
     }
     v.push(TargetSpec { label: "Cloudflare".into(), host: "1.1.1.1".into(), role: Role::Internet });
@@ -215,7 +220,7 @@ fn summarize(
             t_s: o.start_s,
             target: spec.label.clone(),
             kind: "queda",
-            detail: format!("sem resposta por {} s", o.duration_s),
+            detail: trf!("sem resposta por {} s", "no answer for {} s", "{} 秒无响应", o.duration_s),
         });
     }
     let buckets = s
@@ -313,8 +318,8 @@ pub fn analyze(t: &[TargetReport], elapsed_s: u64) -> Vec<Finding> {
     for x in t.iter().filter(|x| x.ip.is_none()) {
         f.push(Finding::new(
             Level::Warning,
-            format!("{}: endereço inválido", x.label),
-            format!("Não foi possível resolver \"{}\".", x.host),
+            trf!("{}: endereço inválido", "{}: invalid address", "{}：地址无效", x.label),
+            trf!("Não foi possível resolver \"{}\".", "Could not resolve \"{}\".", "无法解析“{}”。", x.host),
         ));
     }
     let measured: Vec<&TargetReport> = t.iter().filter(|x| x.sent >= 5).collect();
@@ -332,23 +337,23 @@ pub fn analyze(t: &[TargetReport], elapsed_s: u64) -> Vec<Finding> {
         f.push(
             Finding::new(
                 Level::Critical,
-                "Problema na rede local",
-                format!(
-                    "O próprio gateway perdeu {}% dos pacotes ({} queda(s)). Quando a rede interna falha, tudo depois dela falha junto.",
+                tr!("Problema na rede local", "Problem on the local network", "局域网有问题"),
+                trf!(
+                    "O próprio gateway perdeu {}% dos pacotes ({} queda(s)). Quando a rede interna falha, tudo depois dela falha junto.", "The gateway itself lost {}% of packets ({} outage(s)). When the internal network fails, everything after it fails too.", "网关本身丢失了 {}% 的数据包（{} 次中断）。内部网络出故障时，其后的一切都会随之中断。",
                     br(g.loss_pct, 1),
                     g.outages.len()
                 ),
             )
-            .with_action("Teste por cabo, troque o cabo/porta do switch, verifique interferência no Wi-Fi e a CPU do roteador."),
+            .with_action(tr!("Teste por cabo, troque o cabo/porta do switch, verifique interferência no Wi-Fi e a CPU do roteador.", "Test over cable, replace the cable/switch port, check Wi-Fi interference and the router's CPU.", "使用有线测试，更换网线/交换机端口，检查 Wi-Fi 干扰和路由器 CPU。")),
         );
     } else if !net.is_empty() && net.iter().all(|x| x.received == 0) {
         f.push(
             Finding::new(
                 Level::Critical,
-                "Internet sem resposta",
-                "Nenhum destino da internet respondeu ao ping durante o teste, com a rede local funcionando: sem internet ou ICMP bloqueado pelo firewall.",
+                tr!("Internet sem resposta", "Internet not answering", "互联网无响应"),
+                tr!("Nenhum destino da internet respondeu ao ping durante o teste, com a rede local funcionando: sem internet ou ICMP bloqueado pelo firewall.", "No internet target answered ping during the test while the local network was working: no internet or ICMP blocked by the firewall.", "测试期间局域网正常，但没有任何互联网目标响应 ping：无互联网或 ICMP 被防火墙阻断。"),
             )
-            .with_action("Confirme o acesso à internet; se navegar normalmente, libere ICMP (ping) de saída no firewall."),
+            .with_action(tr!("Confirme o acesso à internet; se navegar normalmente, libere ICMP (ping) de saída no firewall.", "Confirm internet access; if browsing works normally, allow outgoing ICMP (ping) on the firewall.", "请确认互联网访问；如果可以正常上网，请在防火墙上放行 ICMP（ping）出站。")),
         );
     } else if !net.is_empty() && net_bad.len() == net.len() {
         // As quedas da internet acontecem ao mesmo tempo nos dois destinos?
@@ -361,21 +366,21 @@ pub fn analyze(t: &[TargetReport], elapsed_s: u64) -> Vec<Finding> {
         f.push(
             Finding::new(
                 Level::Critical,
-                "Instabilidade no link de internet",
+                tr!("Instabilidade no link de internet", "Unstable internet link", "互联网链路不稳定"),
                 if together {
-                    format!("Todos os destinos da internet caíram ao mesmo tempo, com a rede local estável (perda de até {}%).", br(worst, 1))
+                    trf!("Todos os destinos da internet caíram ao mesmo tempo, com a rede local estável (perda de até {}%).", "All internet targets dropped at the same time while the local network was stable (up to {}% loss).", "所有互联网目标同时中断，而局域网稳定（丢包最高 {}%）。", br(worst, 1))
                 } else {
-                    format!("A internet perde até {}% dos pacotes enquanto a rede local está estável.", br(worst, 1))
+                    trf!("A internet perde até {}% dos pacotes enquanto a rede local está estável.", "The internet loses up to {}% of packets while the local network is stable.", "局域网稳定时，互联网丢包最高达 {}%。", br(worst, 1))
                 },
             )
-            .with_action("Abra chamado na operadora com este relatório (horários das quedas) e verifique o modem/ONT."),
+            .with_action(tr!("Abra chamado na operadora com este relatório (horários das quedas) e verifique o modem/ONT.", "Open a ticket with the ISP with this report (outage times) and check the modem/ONT.", "附上此报告（中断时间）向运营商报修，并检查调制解调器/光猫。")),
         );
     } else {
         for x in &net_bad {
             f.push(Finding::new(
                 Level::Warning,
-                format!("Perda só até {}", x.label),
-                format!("{}% de perda até {} com os outros destinos estáveis: problema na rota até ele, não na sua rede.", br(x.loss_pct, 1), x.host),
+                trf!("Perda só até {}", "Loss only to {}", "仅到 {} 有丢包", x.label),
+                trf!("{}% de perda até {} com os outros destinos estáveis: problema na rota até ele, não na sua rede.", "{}% loss to {} while the other targets are stable: a problem on the route to it, not on your network.", "到 {1} 丢包 {0}%，其他目标稳定：问题出在到它的路由上，而不是你的网络。", br(x.loss_pct, 1), x.host),
             ));
         }
     }
@@ -384,16 +389,24 @@ pub fn analyze(t: &[TargetReport], elapsed_s: u64) -> Vec<Finding> {
             f.push(
                 Finding::new(
                     Level::Critical,
-                    "Problema no caminho até o PABX",
-                    format!(
+                    tr!(
+                        "Problema no caminho até o PABX",
+                        "Problem on the path to the PBX",
+                        "到 PBX 的路径有问题"
+                    ),
+                    trf!(
                         "A internet está estável, mas o PABX perdeu {}% dos pacotes ({} queda(s)).",
+                        "The internet is stable, but the PBX lost {}% of packets ({} outage(s)).",
+                        "互联网稳定，但 PBX 丢失了 {}% 的数据包（{} 次中断）。",
                         br(x.loss_pct, 1),
                         x.outages.len()
                     ),
                 )
-                .with_action(
+                .with_action(tr!(
                     "Rode um MTR até o PABX e verifique o provedor/datacenter dele e regras de firewall.",
-                ),
+                    "Run an MTR to the PBX and check its provider/datacenter and firewall rules.",
+                    "对 PBX 运行 MTR，并检查其服务商/数据中心和防火墙规则。"
+                )),
             );
         }
     }
@@ -403,10 +416,20 @@ pub fn analyze(t: &[TargetReport], elapsed_s: u64) -> Vec<Finding> {
             f.push(
                 Finding::new(
                     Level::Warning,
-                    "Servidor DNS instável",
-                    format!("{} perdeu {}% dos pacotes.", x.host, br(x.loss_pct, 1)),
+                    tr!("Servidor DNS instável", "Unstable DNS server", "DNS 服务器不稳定"),
+                    trf!(
+                        "{} perdeu {}% dos pacotes.",
+                        "{} lost {}% of packets.",
+                        "{} 丢失了 {}% 的数据包。",
+                        x.host,
+                        br(x.loss_pct, 1)
+                    ),
                 )
-                .with_action("Use outro DNS (ex.: 1.1.1.1) se o registro dos ramais por domínio falhar."),
+                .with_action(tr!(
+                    "Use outro DNS (ex.: 1.1.1.1) se o registro dos ramais por domínio falhar.",
+                    "Use another DNS (e.g. 1.1.1.1) if extension registration by domain fails.",
+                    "如果分机按域名注册失败，请使用其他 DNS（例如 1.1.1.1）。"
+                )),
             );
         }
     }
@@ -415,25 +438,41 @@ pub fn analyze(t: &[TargetReport], elapsed_s: u64) -> Vec<Finding> {
         f.push(
             Finding::new(
                 Level::Warning,
-                format!("Jitter alto até {}", x.label),
-                format!("Jitter de {} ms: a voz pode picotar.", br(x.jitter_ms, 0)),
+                trf!("Jitter alto até {}", "High jitter to {}", "到 {} 的抖动高", x.label),
+                trf!(
+                    "Jitter de {} ms: a voz pode picotar.",
+                    "Jitter of {} ms: voice may break up.",
+                    "抖动 {} ms：语音可能断续。",
+                    br(x.jitter_ms, 0)
+                ),
             )
-            .with_action("Verifique bufferbloat no teste de velocidade e o uso do link durante o teste."),
+            .with_action(tr!(
+                "Verifique bufferbloat no teste de velocidade e o uso do link durante o teste.",
+                "Check bufferbloat in the speed test and link usage during the test.",
+                "请在测速中检查缓冲膨胀，以及测试期间的链路占用。"
+            )),
         );
     }
     if f.iter().all(|x| x.level == Level::Ok || x.level == Level::NoData) {
         let spikes: u32 = measured.iter().map(|x| x.spikes).sum();
         f.push(Finding::new(
             Level::Ok,
-            "Conexão estável",
+            tr!("Conexão estável", "Stable connection", "连接稳定"),
             if spikes > 0 {
-                format!(
+                trf!(
                     "Sem quedas em {} de teste; {} pico(s) de latência isolado(s).",
+                    "No outages in {} of testing; {} isolated latency spike(s).",
+                    "测试 {} 内无中断；有 {} 次孤立的延迟尖峰。",
                     mins(elapsed_s),
                     spikes
                 )
             } else {
-                format!("Sem quedas nem picos em {} de teste.", mins(elapsed_s))
+                trf!(
+                    "Sem quedas nem picos em {} de teste.",
+                    "No outages or spikes in {} of testing.",
+                    "测试 {} 内无中断也无尖峰。",
+                    mins(elapsed_s)
+                )
             },
         ));
     }

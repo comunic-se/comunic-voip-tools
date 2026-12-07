@@ -1,6 +1,7 @@
 // Endereço do PABX e porta SIP em campos separados, gravados juntos como "host:porta" (ou só
 // "host": porta padrão do transporte ou SRV do DNS).
 import type { SipTransport } from "../lib/core";
+import { t } from "../i18n";
 
 export function splitServer(s: string): [string, string] {
   const v = s.trim().replace(/^sips?:/, "");
@@ -26,7 +27,7 @@ export function ServerPort(props: {
   return (
     <>
       <label className="field form-grid__wide">
-        <span>{props.hostLabel ?? "PABX ou servidor SIP"}</span>
+        <span>{props.hostLabel ?? t("PABX ou servidor SIP")}</span>
         <input
           className="input mono"
           value={host}
@@ -35,12 +36,12 @@ export function ServerPort(props: {
             const [h, p] = splitServer(e.target.value);
             props.onChange(joinServer(h, p || port));
           }}
-          placeholder={props.hostPlaceholder ?? "pabx.cliente.com.br ou 200.0.0.10"}
+          placeholder={props.hostPlaceholder ?? t("pabx.cliente.com.br ou 200.0.0.10")}
           autoComplete="off"
         />
       </label>
       <label className="field">
-        <span>Porta SIP</span>
+        <span>{t("Porta SIP")}</span>
         <input
           className="input mono"
           type="number"
@@ -48,7 +49,7 @@ export function ServerPort(props: {
           max={65535}
           value={port}
           onChange={(e) => props.onChange(joinServer(host, e.target.value.replace(/\D/g, "").slice(0, 5)))}
-          placeholder={`${props.transport === "tls" ? 5061 : 5060} (padrão)`}
+          placeholder={t("{v0} (padrão)", { v0: props.transport === "tls" ? 5061 : 5060 })}
         />
       </label>
     </>

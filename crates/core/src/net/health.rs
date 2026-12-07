@@ -1,6 +1,7 @@
 //! Saúde da Rede: latência, jitter e perda (ICMP), velocidade, MOS, buffer de jitter recomendado e
 //! quantas chamadas simultâneas o link aguenta por codec.
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::net::Ipv4Addr;
 use std::time::Duration;
@@ -101,14 +102,20 @@ pub fn run(cancel: &Cancel, mut on: impl FnMut(HealthEvent)) -> HealthResult {
             findings.push(
                 Finding::new(
                     Level::Warning,
-                    "Rede local instável",
-                    format!(
+                    tr!("Rede local instável", "Unstable local network", "局域网不稳定"),
+                    trf!(
                         "Até o gateway: perda {}% e jitter {} ms (o normal é perto de zero).",
+                        "To the gateway: {}% loss and {} ms jitter (normal is close to zero).",
+                        "到网关：丢包 {}%，抖动 {} ms（正常应接近零）。",
                         br(g.loss_pct, 1),
                         br(g.jitter_ms, 1)
                     ),
                 )
-                .with_action("Verifique Wi-Fi, cabo e se algum equipamento está saturando a rede local."),
+                .with_action(tr!(
+                    "Verifique Wi-Fi, cabo e se algum equipamento está saturando a rede local.",
+                    "Check Wi-Fi, cables and whether some device is saturating the local network.",
+                    "请检查 Wi-Fi、网线，以及是否有设备占满了局域网。"
+                )),
             );
         }
     }
@@ -116,34 +123,55 @@ pub fn run(cancel: &Cancel, mut on: impl FnMut(HealthEvent)) -> HealthResult {
         findings.push(
             Finding::new(
                 Level::Critical,
-                format!("Perda de {}% até a internet", br(internet.loss_pct, 1)),
-                "Perda acima de 1% já corta a voz.",
+                trf!(
+                    "Perda de {}% até a internet",
+                    "{}% loss to the internet",
+                    "到互联网丢包 {}%",
+                    br(internet.loss_pct, 1)
+                ),
+                tr!(
+                    "Perda acima de 1% já corta a voz.",
+                    "Loss above 1% already breaks up the voice.",
+                    "丢包超过 1% 就会导致语音断续。"
+                ),
             )
-            .with_action("Rode o MTR para ver em qual salto a perda começa."),
+            .with_action(tr!(
+                "Rode o MTR para ver em qual salto a perda começa.",
+                "Run the MTR to see at which hop the loss starts.",
+                "运行 MTR，查看丢包从哪一跳开始。"
+            )),
         );
     }
     if internet.jitter_ms >= 30.0 {
         findings.push(Finding::new(
             Level::Warning,
-            format!("Jitter alto ({} ms)", br(internet.jitter_ms, 0)),
-            "Causa cortes e robotização; aumente o buffer de jitter do aparelho.",
+            trf!("Jitter alto ({} ms)", "High jitter ({} ms)", "抖动高（{} ms）", br(internet.jitter_ms, 0)),
+            tr!(
+                "Causa cortes e robotização; aumente o buffer de jitter do aparelho.",
+                "Causes dropouts and robotic voice; increase the device's jitter buffer.",
+                "会导致断续和机械音；请增大设备的抖动缓冲。"
+            ),
         ));
     }
     if let Some(u) = sp.upload_mbps.filter(|u| *u < 1.0) {
         findings.push(
             Finding::new(
                 Level::Warning,
-                format!("Upload baixo ({} Mbps)", br(u, 2)),
-                "Com upload baixo, a voz de quem fala aqui corta quando outra coisa envia dados.",
+                trf!("Upload baixo ({} Mbps)", "Low upload ({} Mbps)", "上传带宽低（{} Mbps）", br(u, 2)),
+                tr!("Com upload baixo, a voz de quem fala aqui corta quando outra coisa envia dados.", "With low upload, the voice of whoever talks here breaks up when something else sends data.", "上传带宽低时，一旦有其他数据上传，此端说话的声音就会断续。"),
             )
-            .with_action("Priorize a voz (QoS) no roteador ou aumente o plano."),
+            .with_action(tr!("Priorize a voz (QoS) no roteador ou aumente o plano.", "Prioritize voice (QoS) on the router or upgrade the plan.", "在路由器上为语音设置优先级（QoS），或升级带宽套餐。")),
         );
     }
     if findings.is_empty() && internet.latency_ms.is_some() {
         findings.push(Finding::new(
             Level::Ok,
-            "Rede saudável para voz",
-            "Latência, jitter e perda dentro do esperado.",
+            tr!("Rede saudável para voz", "Healthy network for voice", "网络适合语音"),
+            tr!(
+                "Latência, jitter e perda dentro do esperado.",
+                "Latency, jitter and loss within expectations.",
+                "延迟、抖动和丢包均在预期范围内。"
+            ),
         ));
     }
     HealthResult {

@@ -1,6 +1,7 @@
 //! MTR (traceroute contínuo) no estilo WinMTR: todos os saltos testados em paralelo a cada rodada,
 //! com perda, latência e jitter por salto e uma interpretação automática para o técnico.
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
@@ -155,10 +156,18 @@ pub fn diagnose(hops: &[Hop], reached: bool) -> Vec<Finding> {
         out.push(
             Finding::new(
                 Level::Critical,
-                "O destino não respondeu",
-                "Nenhuma resposta ICMP do destino até agora.",
+                tr!("O destino não respondeu", "The target did not answer", "目标无响应"),
+                tr!(
+                    "Nenhuma resposta ICMP do destino até agora.",
+                    "No ICMP answer from the target so far.",
+                    "到目前为止目标没有 ICMP 响应。"
+                ),
             )
-            .with_action("Confirme se o destino responde a ping; servidores SIP às vezes bloqueiam ICMP."),
+            .with_action(tr!(
+                "Confirme se o destino responde a ping; servidores SIP às vezes bloqueiam ICMP.",
+                "Confirm that the target answers ping; SIP servers sometimes block ICMP.",
+                "请确认目标是否响应 ping；SIP 服务器有时会屏蔽 ICMP。"
+            )),
         );
         return out;
     }
@@ -176,28 +185,56 @@ pub fn diagnose(hops: &[Hop], reached: bool) -> Vec<Finding> {
             .unwrap_or(hops.len() - 1);
         let h = &hops[start];
         let onde = if start == 0 {
-            "já no primeiro salto (rede local / roteador do cliente)".to_string()
+            tr!(
+                "já no primeiro salto (rede local / roteador do cliente)",
+                "right at the first hop (local network / customer router)",
+                "从第一跳就开始（局域网 / 客户路由器）"
+            )
+            .to_string()
         } else {
-            format!("a partir do salto {} ({})", h.ttl, h.addr.map(|a| a.to_string()).unwrap_or("?".into()))
+            trf!(
+                "a partir do salto {} ({})",
+                "from hop {} ({})",
+                "从第 {} 跳（{}）开始",
+                h.ttl,
+                h.addr.map(|a| a.to_string()).unwrap_or("?".into())
+            )
         };
         let level = if last.loss_pct >= 3.0 { Level::Critical } else { Level::Warning };
         out.push(
             Finding::new(
                 level,
-                format!("Perda de {}% chegando ao destino", br(last.loss_pct, 1)),
-                format!("A perda começa {onde} e continua até o destino."),
+                trf!(
+                    "Perda de {}% chegando ao destino",
+                    "{}% loss reaching the target",
+                    "到达目标时丢包 {}%",
+                    br(last.loss_pct, 1)
+                ),
+                trf!(
+                    "A perda começa {onde} e continua até o destino.",
+                    "The loss starts {onde} and continues to the target.",
+                    "丢包{onde}，并一直持续到目标。"
+                ),
             )
             .with_action(if start == 0 {
-                "Verifique cabo, Wi-Fi e a carga do roteador do cliente."
+                tr!(
+                    "Verifique cabo, Wi-Fi e a carga do roteador do cliente.",
+                    "Check cable, Wi-Fi and the load on the customer's router.",
+                    "请检查网线、Wi-Fi 和客户路由器的负载。"
+                )
             } else {
-                "Abra chamado na operadora com este MTR anexado."
+                tr!(
+                    "Abra chamado na operadora com este MTR anexado.",
+                    "Open a ticket with the ISP with this MTR attached.",
+                    "附上此 MTR 向运营商报修。"
+                )
             }),
         );
     } else if hops[..hops.len() - 1].iter().any(|h| h.loss_pct >= 10.0 && h.received > 0) {
         out.push(Finding::new(
             Level::Ok,
-            "Perda só em saltos intermediários",
-            "Roteadores no caminho limitam respostas ICMP; como o destino não perde pacotes, isso não afeta a voz.",
+            tr!("Perda só em saltos intermediários", "Loss only at intermediate hops", "仅中间跳有丢包"),
+            tr!("Roteadores no caminho limitam respostas ICMP; como o destino não perde pacotes, isso não afeta a voz.", "Routers along the path rate-limit ICMP replies; since the target doesn't lose packets, this doesn't affect voice.", "路径上的路由器会限制 ICMP 响应；由于目标没有丢包，这不会影响语音。"),
         ));
     }
     if let Some(avg) = last.avg_ms {
@@ -205,25 +242,51 @@ pub fn diagnose(hops: &[Hop], reached: bool) -> Vec<Finding> {
             out.push(
                 Finding::new(
                     if avg >= 250.0 { Level::Critical } else { Level::Warning },
-                    format!("Latência alta até o destino ({} ms)", br(avg, 0)),
-                    "Acima de 150 ms a conversa começa a ter atraso perceptível.",
+                    trf!(
+                        "Latência alta até o destino ({} ms)",
+                        "High latency to the target ({} ms)",
+                        "到目标的延迟高（{} ms）",
+                        br(avg, 0)
+                    ),
+                    tr!(
+                        "Acima de 150 ms a conversa começa a ter atraso perceptível.",
+                        "Above 150 ms the conversation starts to have noticeable delay.",
+                        "超过 150 ms 时，通话开始出现明显延迟。"
+                    ),
                 )
-                .with_action("Procure no MTR o salto onde a latência sobe e se mantém."),
+                .with_action(tr!(
+                    "Procure no MTR o salto onde a latência sobe e se mantém.",
+                    "Look in the MTR for the hop where latency rises and stays up.",
+                    "在 MTR 中找出延迟上升并保持不降的那一跳。"
+                )),
             );
         }
     }
     if last.jitter_ms >= 30.0 {
         out.push(Finding::new(
             Level::Warning,
-            format!("Jitter alto até o destino ({} ms)", br(last.jitter_ms, 0)),
-            "Variação grande no tempo de chegada causa cortes e robotização.",
+            trf!(
+                "Jitter alto até o destino ({} ms)",
+                "High jitter to the target ({} ms)",
+                "到目标的抖动高（{} ms）",
+                br(last.jitter_ms, 0)
+            ),
+            tr!(
+                "Variação grande no tempo de chegada causa cortes e robotização.",
+                "Large variation in arrival time causes dropouts and robotic voice.",
+                "到达时间变化大会导致断续和机械音。"
+            ),
         ));
     }
     if out.is_empty() {
         out.push(Finding::new(
             Level::Ok,
-            "Caminho limpo até o destino",
-            "Sem perda e com latência e jitter bons.",
+            tr!("Caminho limpo até o destino", "Clean path to the target", "到目标的路径正常"),
+            tr!(
+                "Sem perda e com latência e jitter bons.",
+                "No loss, with good latency and jitter.",
+                "无丢包，延迟和抖动良好。"
+            ),
         ));
     }
     out

@@ -2,6 +2,7 @@
 // as chamadas falham com uma mensagem clara, e a interface continua navegável.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { invokeLogged } from "./log";
+import { t, N_, locale } from "../i18n";
 
 export type Level = "no_data" | "ok" | "warning" | "critical";
 export type Codec = "g711" | "g722" | "g729" | "opus";
@@ -208,7 +209,7 @@ export interface MtrSnapshot {
 export const inApp = () => "__TAURI_INTERNALS__" in window;
 
 function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (!inApp()) return Promise.reject(new Error("Abra pelo aplicativo para rodar os testes."));
+  if (!inApp()) return Promise.reject(new Error(t("Abra pelo aplicativo para rodar os testes.")));
   return invokeLogged<T>(cmd, args);
 }
 
@@ -223,6 +224,10 @@ export const newJob = (prefix: string) => `${prefix}-${Date.now()}-${++jobSeq}`;
 
 export const core = {
   engineVersion: () => (inApp() ? invoke<string>("engine_version") : Promise.resolve(null)),
+  /** Idioma gravado no app (escolhido no instalador ou na barra superior); null = ainda não escolhido. */
+  appLanguage: () => (inApp() ? invoke<string | null>("app_language") : Promise.resolve(null)),
+  /** Troca o idioma do motor, da bandeja e das notificações (e grava a escolha). */
+  setAppLanguage: (lang: string) => (inApp() ? invoke<string>("app_set_language", { lang }) : Promise.resolve(lang)),
   estimateMos: (rttMs: number, jitterMs: number, lossPct: number, codec: Codec) =>
     call<VoiceQuality>("estimate_mos", { rttMs, jitterMs, lossPct, codec }),
   localStatus: () => call<LocalStatus>("local_status"),
@@ -245,19 +250,21 @@ export const core = {
 };
 
 export const levelLabel: Record<Level, string> = {
-  no_data: "Sem dados",
-  ok: "OK",
-  warning: "Atenção",
-  critical: "Crítico",
+  no_data: N_("Sem dados"),
+  ok: N_("OK"),
+  warning: N_("Atenção"),
+  critical: N_("Crítico"),
 };
+/** Nome do nível no idioma atual. */
+export const levelText = (l: Level) => t(levelLabel[l]);
 
 export const levelRank: Record<Level, number> = { no_data: 0, ok: 1, warning: 2, critical: 3 };
 
-/** Número no formato brasileiro: 3,9 */
+/** Número no formato do idioma: 3,9 (pt-BR) · 3.9 (en, zh) */
 export const br = (n: number | null | undefined, digits = 1) =>
   n == null || Number.isNaN(n)
     ? "—"
-    : n.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    : n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 export const bytes = (n: number | null) => {
   if (n == null) return "—";
@@ -557,13 +564,13 @@ export async function copyText(text: string): Promise<boolean> {
 
 /** "14/03/2026 09:41". */
 export const dateTime = (ms: number) =>
-  new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+  new Date(ms).toLocaleString(locale(), { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 
 /** "1 h 05 min", "4 min 30 s", "12 s". */
 export function duration(s: number) {
-  if (s >= 3600) return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`;
-  if (s >= 60) return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`;
-  return `${s} s`;
+  if (s >= 3600) return t("{h} h {m} min", { h: Math.floor(s / 3600), m: String(Math.floor((s % 3600) / 60)).padStart(2, "0") });
+  if (s >= 60) return s % 60 ? t("{m} min {s} s", { m: Math.floor(s / 60), s: s % 60 }) : t("{m} min", { m: Math.floor(s / 60) });
+  return t("{s} s", { s });
 }
 
 // ───────────────────────────────────────── VoIP
@@ -851,10 +858,10 @@ export const monitor = {
 /** "há 5 min", "há 2 h". */
 export function since(unixS: number) {
   const s = Math.max(0, Math.round(Date.now() / 1000 - unixS));
-  if (s < 60) return "agora";
-  if (s < 3600) return `há ${Math.floor(s / 60)} min`;
-  if (s < 172800) return `há ${Math.floor(s / 3600)} h`;
-  return `há ${Math.floor(s / 86400)} dias`;
+  if (s < 60) return t("agora");
+  if (s < 3600) return t("há {n} min", { n: Math.floor(s / 60) });
+  if (s < 172800) return t("há {n} h", { n: Math.floor(s / 3600) });
+  return t("há {n} dias", { n: Math.floor(s / 86400) });
 }
 
 // ───────────────────────────────────────── Yeastar

@@ -5,6 +5,7 @@
 //! 2. Tabela ARP → MAC → fabricante (destaca telefonia IP: Yeastar, Yealink, Grandstream, Intelbras…).
 //! 3. Em quem respondeu: nome, portas e serviços, título da página web (costuma trazer o modelo).
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
@@ -92,18 +93,33 @@ pub fn default_range() -> Option<String> {
 /// Aceita CIDR (192.168.0.0/24), faixa (192.168.0.10-50 ou 10.0.0.1-10.0.0.99) ou um IP.
 pub fn expand(range: &str) -> Result<Vec<Ipv4Addr>, String> {
     let r = range.trim();
-    let err = || format!("Faixa inválida: \"{r}\". Use 192.168.0.0/24, 192.168.0.10-50 ou um IP.");
+    let err = || {
+        trf!(
+            "Faixa inválida: \"{r}\". Use 192.168.0.0/24, 192.168.0.10-50 ou um IP.",
+            "Invalid range: \"{r}\". Use 192.168.0.0/24, 192.168.0.10-50 or a single IP.",
+            "网段无效：“{r}”。请使用 192.168.0.0/24、192.168.0.10-50 或单个 IP。"
+        )
+    };
     let ips: Vec<Ipv4Addr> = if let Some((ip, p)) = r.split_once('/') {
         let ip: Ipv4Addr = ip.trim().parse().map_err(|_| err())?;
         let p: u32 = p.trim().parse().map_err(|_| err())?;
         if !(16..=32).contains(&p) {
-            return Err("Use um prefixo entre /16 e /32.".into());
+            return Err(tr!(
+                "Use um prefixo entre /16 e /32.",
+                "Use a prefix between /16 and /32.",
+                "请使用 /16 到 /32 之间的前缀。"
+            )
+            .into());
         }
         let mask = if p == 0 { 0 } else { u32::MAX << (32 - p) };
         let net = u32::from(ip) & mask;
         let size = 1u64 << (32 - p);
         if size > MAX_HOSTS as u64 + 2 {
-            return Err(format!("Faixa grande demais ({size} endereços). O máximo é {MAX_HOSTS}."));
+            return Err(trf!(
+                "Faixa grande demais ({size} endereços). O máximo é {MAX_HOSTS}.",
+                "Range too large ({size} addresses). The maximum is {MAX_HOSTS}.",
+                "网段过大（{size} 个地址）。最多为 {MAX_HOSTS}。"
+            ));
         }
         let (first, last) =
             if p >= 31 { (net, net + size as u32 - 1) } else { (net + 1, net + size as u32 - 2) };
@@ -167,7 +183,11 @@ pub fn scan(range: &str, cancel: &Cancel, on: impl FnMut(ScanEvent) + Send) {
                 }
                 let d = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if d % 8 == 0 || d == total {
-                    emit(ScanEvent::Progress { phase: "Procurando dispositivos", done: d, total });
+                    emit(ScanEvent::Progress {
+                        phase: tr!("Procurando dispositivos", "Looking for devices", "正在查找设备"),
+                        done: d,
+                        total,
+                    });
                 }
             });
         }
@@ -220,7 +240,11 @@ pub fn scan(range: &str, cancel: &Cancel, on: impl FnMut(ScanEvent) + Send) {
                 let host = describe(ip, rtt, agent, mac, is_self, Some(ip) == gw);
                 emit(ScanEvent::Host(host));
                 let d = done.fetch_add(1, Ordering::Relaxed) + 1;
-                emit(ScanEvent::Progress { phase: "Identificando dispositivos", done: d, total: n });
+                emit(ScanEvent::Progress {
+                    phase: tr!("Identificando dispositivos", "Identifying devices", "正在识别设备"),
+                    done: d,
+                    total: n,
+                });
             });
         }
     });
@@ -278,21 +302,21 @@ fn describe(
     let voip = sip_agent.is_some() || vendor.as_deref().is_some_and(oui::is_voip_vendor) || pbx;
     let has = |p: u16| ports.iter().any(|o| o.port == p);
     let kind = if is_self {
-        "Este computador"
+        tr!("Este computador", "This computer", "本机")
     } else if pbx {
         "PABX"
     } else if voip {
-        "Telefone IP / VoIP"
+        tr!("Telefone IP / VoIP", "IP phone / VoIP", "IP 电话 / VoIP")
     } else if is_gateway {
-        "Roteador / gateway"
+        tr!("Roteador / gateway", "Router / gateway", "路由器 / 网关")
     } else if has(9100) {
-        "Impressora"
+        tr!("Impressora", "Printer", "打印机")
     } else if has(554) {
-        "Câmera"
+        tr!("Câmera", "Camera", "摄像头")
     } else if has(3389) || has(445) {
-        "Computador"
+        tr!("Computador", "Computer", "电脑")
     } else {
-        "Dispositivo"
+        tr!("Dispositivo", "Device", "设备")
     };
     Host {
         ip,

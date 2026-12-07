@@ -3,6 +3,7 @@
 //! Qualquer resposta final conta como "vivo" (200, 401, 403, 404, 405…): o que importa é o
 //! servidor SIP responder, e quanto tempo leva.
 
+use crate::tr;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -97,9 +98,10 @@ pub fn probe(
         }
         if Instant::now() >= end || !conn.alive() {
             return Err(if conn.alive() {
-                "sem resposta".into()
+                tr!("sem resposta", "no answer", "无响应").into()
             } else {
-                "conexão fechada pelo servidor".into()
+                tr!("conexão fechada pelo servidor", "connection closed by the server", "连接被服务器关闭")
+                    .into()
             });
         }
         wait = (wait * 2).min(Duration::from_secs(2));

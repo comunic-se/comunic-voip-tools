@@ -1,6 +1,7 @@
 //! Placas de rede instaladas: nome, MAC, fabricante, IPs, gateway, DNS, MTU, velocidade e Wi-Fi —
 //! e os alertas que costumam derrubar VoIP (duas placas na mesma rede, VPN com rota padrão…).
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
@@ -24,12 +25,12 @@ pub enum AdapterKind {
 impl AdapterKind {
     pub fn label(self) -> &'static str {
         match self {
-            AdapterKind::Ethernet => "Cabo (Ethernet)",
+            AdapterKind::Ethernet => tr!("Cabo (Ethernet)", "Cable (Ethernet)", "有线（以太网）"),
             AdapterKind::Wifi => "Wi-Fi",
             AdapterKind::Vpn => "VPN",
             AdapterKind::Virtual => "Virtual",
             AdapterKind::Loopback => "Loopback",
-            AdapterKind::Other => "Outro",
+            AdapterKind::Other => tr!("Outro", "Other", "其他"),
         }
     }
 }
@@ -234,10 +235,18 @@ pub fn warnings(adapters: &[Adapter]) -> Vec<Finding> {
             out.push(
                 Finding::new(
                     Level::Critical,
-                    format!("{} sem endereço do DHCP", a.name),
-                    "A placa ficou com IP 169.254.x.x: o roteador não entregou endereço.",
+                    trf!("{} sem endereço do DHCP", "{} has no DHCP address", "{} 未获得 DHCP 地址", a.name),
+                    tr!(
+                        "A placa ficou com IP 169.254.x.x: o roteador não entregou endereço.",
+                        "The adapter got a 169.254.x.x IP: the router did not hand out an address.",
+                        "网卡获得了 169.254.x.x 地址：路由器未分配地址。"
+                    ),
                 )
-                .with_action("Verifique o cabo/Wi-Fi e o servidor DHCP do roteador."),
+                .with_action(tr!(
+                    "Verifique o cabo/Wi-Fi e o servidor DHCP do roteador.",
+                    "Check the cable/Wi-Fi and the router's DHCP server.",
+                    "请检查网线/Wi-Fi 和路由器的 DHCP 服务器。"
+                )),
             );
         }
     }
@@ -256,10 +265,10 @@ pub fn warnings(adapters: &[Adapter]) -> Vec<Finding> {
             out.push(
                 Finding::new(
                     Level::Warning,
-                    format!("{} na mesma rede ({net})", names.join(" e ")),
-                    "O sistema pode alternar a saída: o SIP registra por uma placa e o áudio sai pela outra.",
+                    trf!("{} na mesma rede ({net})", "{} on the same network ({net})", "{} 在同一网络（{net}）", names.join(" e ")),
+                    tr!("O sistema pode alternar a saída: o SIP registra por uma placa e o áudio sai pela outra.", "The system may switch the outgoing adapter: SIP registers through one adapter and audio goes out the other.", "系统可能会切换出口网卡：SIP 通过一张网卡注册，而音频从另一张网卡发出。"),
                 )
-                .with_action("Deixe só uma placa conectada durante o atendimento."),
+                .with_action(tr!("Deixe só uma placa conectada durante o atendimento.", "Keep only one adapter connected while on the job.", "处理期间只保持一张网卡连接。")),
             );
         }
     }
@@ -267,9 +276,15 @@ pub fn warnings(adapters: &[Adapter]) -> Vec<Finding> {
     if with_gw.len() > 1 && !nets.values().any(|n| n.len() > 1) {
         out.push(Finding::new(
             Level::Warning,
-            "Mais de uma placa com rota padrão",
-            format!(
+            tr!(
+                "Mais de uma placa com rota padrão",
+                "More than one adapter with a default route",
+                "多张网卡都有默认路由"
+            ),
+            trf!(
                 "{} têm gateway. Confira qual o sistema usa para a voz.",
+                "{} have a gateway. Check which one the system uses for voice.",
+                "{} 都有网关。请确认系统用哪一个传输语音。",
                 with_gw.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")
             ),
         ));
@@ -280,10 +295,23 @@ pub fn warnings(adapters: &[Adapter]) -> Vec<Finding> {
         out.push(
             Finding::new(
                 Level::Warning,
-                format!("VPN ativa com rota padrão ({})", v.name),
-                "O tráfego de voz pode estar passando pelo túnel.",
+                trf!(
+                    "VPN ativa com rota padrão ({})",
+                    "VPN active with default route ({})",
+                    "VPN 已启用且带默认路由（{}）",
+                    v.name
+                ),
+                tr!(
+                    "O tráfego de voz pode estar passando pelo túnel.",
+                    "Voice traffic may be going through the tunnel.",
+                    "语音流量可能正经过隧道。"
+                ),
             )
-            .with_action("Desconecte a VPN ou configure split-tunnel para o PABX."),
+            .with_action(tr!(
+                "Desconecte a VPN ou configure split-tunnel para o PABX.",
+                "Disconnect the VPN or set up split tunneling for the PBX.",
+                "断开 VPN，或为 PBX 配置分离隧道。"
+            )),
         );
     }
     for a in &real {
@@ -292,10 +320,22 @@ pub fn warnings(adapters: &[Adapter]) -> Vec<Finding> {
                 out.push(
                     Finding::new(
                         if sig < 40 { Level::Critical } else { Level::Warning },
-                        format!("Sinal do Wi-Fi fraco ({sig}%)"),
-                        "Sinal fraco causa perda e jitter: a voz corta.",
+                        trf!(
+                            "Sinal do Wi-Fi fraco ({sig}%)",
+                            "Weak Wi-Fi signal ({sig}%)",
+                            "Wi-Fi 信号弱（{sig}%）"
+                        ),
+                        tr!(
+                            "Sinal fraco causa perda e jitter: a voz corta.",
+                            "A weak signal causes loss and jitter: the voice breaks up.",
+                            "信号弱会导致丢包和抖动：语音断续。"
+                        ),
                     )
-                    .with_action("Prefira cabo para o telefone/softphone ou aproxime do roteador."),
+                    .with_action(tr!(
+                        "Prefira cabo para o telefone/softphone ou aproxime do roteador.",
+                        "Prefer a cable for the phone/softphone or move closer to the router.",
+                        "电话/软电话优先使用网线，或靠近路由器。"
+                    )),
                 );
             }
         }
@@ -304,10 +344,23 @@ pub fn warnings(adapters: &[Adapter]) -> Vec<Finding> {
                 out.push(
                     Finding::new(
                         if s <= 10 { Level::Critical } else { Level::Warning },
-                        format!("{} negociou só {s} Mbps", a.name),
-                        "Cabo com par rompido, cabo ruim ou porta de switch antiga.",
+                        trf!(
+                            "{} negociou só {s} Mbps",
+                            "{} negotiated only {s} Mbps",
+                            "{} 仅协商到 {s} Mbps",
+                            a.name
+                        ),
+                        tr!(
+                            "Cabo com par rompido, cabo ruim ou porta de switch antiga.",
+                            "Cable with a broken pair, bad cable or old switch port.",
+                            "网线有断芯、质量差或交换机端口老旧。"
+                        ),
                     )
-                    .with_action("Troque o cabo ou a porta do switch."),
+                    .with_action(tr!(
+                        "Troque o cabo ou a porta do switch.",
+                        "Replace the cable or the switch port.",
+                        "更换网线或交换机端口。"
+                    )),
                 );
             }
         }
@@ -315,8 +368,8 @@ pub fn warnings(adapters: &[Adapter]) -> Vec<Finding> {
     if out.is_empty() && !real.is_empty() {
         out.push(Finding::new(
             Level::Ok,
-            "Placas de rede sem alertas",
-            format!("{} placa(s) ativa(s).", real.len()),
+            tr!("Placas de rede sem alertas", "Network adapters without alerts", "网卡无告警"),
+            trf!("{} placa(s) ativa(s).", "{} active adapter(s).", "{} 张网卡已启用。", real.len()),
         ));
     }
     out

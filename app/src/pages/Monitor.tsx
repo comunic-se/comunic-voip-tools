@@ -19,8 +19,9 @@ import { TargetEditor, kindLabel, newTarget } from "./monitor/TargetEditor";
 import { notify } from "../lib/phone";
 import { Settings } from "./monitor/Settings";
 import { Detail, ms } from "./monitor/Detail";
+import { t, tn, N_, rich } from "../i18n";
 
-const statusText: Record<Level, string> = { critical: "Crítico", warning: "Atenção", ok: "OK", no_data: "Aguardando" };
+const statusText: Record<Level, string> = { critical: N_("Crítico"), warning: N_("Atenção"), ok: "OK", no_data: N_("Aguardando") };
 const order: Record<Level, number> = { critical: 0, warning: 1, no_data: 2, ok: 3 };
 
 function Spark({ values, level }: { values: (number | null)[]; level: Level }) {
@@ -76,8 +77,8 @@ export function Monitor({ active }: { active: boolean }) {
     if (!active) return;
     monitor.prefs().then(setPrefs).catch(() => setPrefs(null));
     void refresh();
-    const t = window.setInterval(() => document.visibilityState === "visible" && void refresh(), 5000);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(() => document.visibilityState === "visible" && void refresh(), 5000);
+    return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
@@ -88,21 +89,21 @@ export function Monitor({ active }: { active: boolean }) {
     return saved;
   }
 
-  async function saveTarget(t: MonitorTarget | MonitorTarget[]) {
+  async function saveTarget(tg: MonitorTarget | MonitorTarget[]) {
     if (!config) return;
-    const list = Array.isArray(t) ? t : [t];
+    const list = Array.isArray(tg) ? tg : [tg];
     const added = list.filter((x) => !x.id);
     let targets = config.targets.map((x) => list.find((y) => y.id && y.id === x.id) ?? x);
     targets = [...targets, ...added];
     const saved = await save({ ...config, targets });
     setEditing(null);
     if (added.length === 1) setSel(saved.targets[saved.targets.length - 1]?.id ?? null);
-    if (added.length > 1) notify("info", `${added.length} itens adicionados ao Monitor.`);
+    if (added.length > 1) notify("info", t("{length} itens adicionados ao Monitor.", { length: added.length }));
   }
 
   async function remove(id: string) {
     if (!config) return;
-    await save({ ...config, targets: config.targets.filter((t) => t.id !== id) });
+    await save({ ...config, targets: config.targets.filter((tg) => tg.id !== id) });
     setSel(null);
   }
 
@@ -116,18 +117,18 @@ export function Monitor({ active }: { active: boolean }) {
   }
 
   async function quickGateway() {
-    const t = newTarget("ping");
-    t.name = "Gateway";
+    const tg = newTarget("ping");
+    tg.name = t("Gateway");
     try {
       const s = await core.localStatus();
-      if (s.gateway) t.check = { kind: "ping", host: s.gateway };
+      if (s.gateway) tg.check = { kind: "ping", host: s.gateway };
     } catch {
       /* preenche à mão */
     }
-    setEditing(t);
+    setEditing(tg);
   }
 
-  const groups = useMemo(() => [...new Set((config?.targets ?? []).map((t) => t.group).filter(Boolean))].sort(), [config]);
+  const groups = useMemo(() => [...new Set((config?.targets ?? []).map((tg) => tg.group).filter(Boolean))].sort(), [config]);
   const views = useMemo(() => status?.targets ?? [], [status]);
   const counts = { critical: 0, warning: 0, ok: 0, no_data: 0 } as Record<Level, number>;
   views.filter((v) => v.enabled).forEach((v) => counts[v.status]++);
@@ -142,21 +143,21 @@ export function Monitor({ active }: { active: boolean }) {
     <div className="page">
       <header className="page__head">
         <div className="monitor__title">
-          <h1 className="display-37">Monitor</h1>
-          <span className="muted">{status ? `${status.targets.length} ${status.targets.length === 1 ? "item" : "itens"} · ${status.host}` : "Conectando…"}</span>
+          <h1 className="display-37">{t("Monitor")}</h1>
+          <span className="muted">{status ? tn(status.targets.length, "{n} item · {host}", "{n} itens · {host}", { host: status.host }) : t("Conectando…")}</span>
         </div>
         <div className="section__actions">
-          {counts.critical > 0 && <Pill level="critical">{counts.critical} crítico{counts.critical > 1 ? "s" : ""}</Pill>}
-          {counts.warning > 0 && <Pill level="warning">{counts.warning} atenção</Pill>}
+          {counts.critical > 0 && <Pill level="critical">{tn(counts.critical, "{n} crítico", "{n} críticos")}</Pill>}
+          {counts.warning > 0 && <Pill level="warning">{t("{n} atenção", { n: counts.warning })}</Pill>}
           {counts.ok > 0 && <Pill level="ok">{counts.ok} OK</Pill>}
           <button type="button" className="btn btn--sm" onClick={() => setImporting(true)} disabled={!config}>
-            <FileUp size={14} aria-hidden /> Importar lista
+            <FileUp size={14} aria-hidden />{" "}{t("Importar lista")}
           </button>
           <button type="button" className="btn btn--sm" onClick={() => setSettings(true)} disabled={!config}>
-            <Bell size={14} aria-hidden /> Alertas
+            <Bell size={14} aria-hidden />{" "}{t("Alertas")}
           </button>
           <button type="button" className="btn btn--primary" onClick={() => setEditing(newTarget())} disabled={!config}>
-            <Plus size={15} aria-hidden /> Adicionar
+            <Plus size={15} aria-hidden />{" "}{t("Adicionar")}
           </button>
         </div>
       </header>
@@ -164,22 +165,22 @@ export function Monitor({ active }: { active: boolean }) {
       <div className={`service-bar service-bar--${status && status.targets.length ? "embedded" : "off"}`}>
         <ShieldCheck size={18} aria-hidden />
         <div>
-          <p className="strong">{status && status.targets.length ? "Monitor ativo neste computador" : "Monitor sem itens"}</p>
+          <p className="strong">{status && status.targets.length ? t("Monitor ativo neste computador") : t("Monitor sem itens")}</p>
           <p className="muted small">
-            {prefs?.close_to_tray ? "Ao fechar a janela ele continua na bandeja (perto do relógio) e segue avisando." : "Ao fechar a janela o monitor para."}
-            {status?.webhook ? " Webhook ligado." : ""}
-            {status?.email ? " E-mail ligado." : ""}
+            {prefs?.close_to_tray ? t("Ao fechar a janela ele continua na bandeja (perto do relógio) e segue avisando.") : t("Ao fechar a janela o monitor para.")}
+            {status?.webhook ? t(" Webhook ligado.") : ""}
+            {status?.email ? t(" E-mail ligado.") : ""}
           </p>
         </div>
         {prefs && (
           <div className="service-bar__opts push-right">
             <label className="check">
               <input type="checkbox" checked={prefs.close_to_tray} onChange={(e) => changePrefs({ ...prefs, close_to_tray: e.target.checked })} />
-              Continuar na bandeja ao fechar
+              {t("Continuar na bandeja ao fechar")}
             </label>
             <label className="check">
               <input type="checkbox" checked={prefs.autostart} onChange={(e) => changePrefs({ ...prefs, autostart: e.target.checked })} />
-              Iniciar com o sistema
+              {t("Iniciar com o sistema")}
             </label>
           </div>
         )}
@@ -188,32 +189,32 @@ export function Monitor({ active }: { active: boolean }) {
 
       {config && views.length === 0 && (
         <section className="panel">
-          <h2 className="display-23">O que você quer vigiar?</h2>
-          <p className="muted">Comece pelo básico de um cliente de telefonia IP. Dá para mudar tudo depois.</p>
+          <h2 className="display-23">{t("O que você quer vigiar?")}</h2>
+          <p className="muted">{t("Comece pelo básico de um cliente de telefonia IP. Dá para mudar tudo depois.")}</p>
           <div className="quick-add">
             <button type="button" className="kind-opt" onClick={quickGateway}>
               <Network size={18} aria-hidden />
-              <span className="strong">Gateway</span>
-              <span className="muted small">O roteador do cliente (rede local).</span>
+              <span className="strong">{t("Gateway")}</span>
+              <span className="muted small">{t("O roteador do cliente (rede local).")}</span>
             </button>
             <button
               type="button"
               className="kind-opt"
-              onClick={() => saveTarget({ ...newTarget("internet"), name: "Link de internet" }).catch((e) => setErr(errorText(e)))}
+              onClick={() => saveTarget({ ...newTarget("internet"), name: t("Link de internet") }).catch((e) => setErr(errorText(e)))}
             >
               <Globe size={18} aria-hidden />
-              <span className="strong">Link de internet</span>
-              <span className="muted small">Troca de IP e velocidade a cada hora.</span>
+              <span className="strong">{t("Link de internet")}</span>
+              <span className="muted small">{t("Troca de IP e velocidade a cada hora.")}</span>
             </button>
             <button type="button" className="kind-opt" onClick={() => setEditing({ ...newTarget("sip"), name: "PABX" })}>
               <Phone size={18} aria-hidden />
               <span className="strong">PABX</span>
-              <span className="muted small">SIP respondendo (OPTIONS).</span>
+              <span className="muted small">{t("SIP respondendo (OPTIONS).")}</span>
             </button>
-            <button type="button" className="kind-opt" onClick={() => setEditing({ ...newTarget("http"), name: "Painel web" })}>
+            <button type="button" className="kind-opt" onClick={() => setEditing({ ...newTarget("http"), name: t("Painel web") })}>
               <Server size={18} aria-hidden />
-              <span className="strong">Site ou painel</span>
-              <span className="muted small">Página e certificado.</span>
+              <span className="strong">{t("Site ou painel")}</span>
+              <span className="muted small">{t("Página e certificado.")}</span>
             </button>
           </div>
         </section>
@@ -235,16 +236,15 @@ export function Monitor({ active }: { active: boolean }) {
                           <span className="muted mono small">{v.address}</span>
                         </span>
                         <span className="mrow__lat">
-                          <span className="tile__label">{v.kind === "internet" ? "Link" : "Latência"}</span>
+                          <span className="tile__label">{v.kind === "internet" ? t("Link") : t("Latência")}</span>
                           <span className="mrow__value">{v.last?.ms != null ? ms(v.last.ms) : v.last ? (v.last.ok ? "OK" : "—") : "—"}</span>
                         </span>
                         <Spark values={v.spark} level={v.status} />
                         <span className="mrow__nums small muted">
                           {v.kind === "ping" && v.last?.ok ? (
                             <>
-                              Perda {br(v.last.loss, 1)}% · Jitter {br(v.last.jitter, 1)}
-                              <br />
-                              MOS {br(v.last.mos, 1)}
+                              {t("Perda {loss}% · Jitter {jitter}", { loss: br(v.last.loss, 1), jitter: br(v.last.jitter, 1) })}
+                              <br />MOS {br(v.last.mos, 1)}
                             </>
                           ) : (
                             <>
@@ -259,7 +259,7 @@ export function Monitor({ active }: { active: boolean }) {
                           <span className="mono">{v.day.uptime != null ? `${br(v.day.uptime, v.day.uptime < 100 && v.day.uptime > 0 ? 2 : 0)}%` : "—"}</span>
                         </span>
                         <span className="mrow__status">
-                          {!v.enabled ? <span className="chip">Pausado</span> : v.status === "no_data" && v.last && !v.last.ok ? <Pill level="warning">Confirmando</Pill> : <Pill level={v.status}>{statusText[v.status]}</Pill>}
+                          {!v.enabled ? <span className="chip">{t("Pausado")}</span> : v.status === "no_data" && v.last && !v.last.ok ? <Pill level="warning">{t("Confirmando")}</Pill> : <Pill level={v.status}>{t(statusText[v.status])}</Pill>}
                           <span className="muted small">{v.status === "ok" || !v.enabled ? since(v.since) : v.reason || v.last?.reason}</span>
                         </span>
                       </button>
@@ -272,9 +272,9 @@ export function Monitor({ active }: { active: boolean }) {
           {selected && (
             <Detail
               view={selected}
-              target={config?.targets.find((t) => t.id === selected.id)}
+              target={config?.targets.find((tg) => tg.id === selected.id)}
               onClose={() => setSel(null)}
-              onEdit={() => setEditing(config?.targets.find((t) => t.id === selected.id) ?? null)}
+              onEdit={() => setEditing(config?.targets.find((tg) => tg.id === selected.id) ?? null)}
               onDelete={() => remove(selected.id).catch((e) => setErr(errorText(e)))}
               onMtr={(host) => setTool({ kind: "mtr", target: host })}
             />
@@ -303,17 +303,17 @@ function ImportList(props: { config: MonitorConfig; onSave: (c: MonitorConfig) =
       const [name, addr, kindRaw = "ping", group = ""] = l.split(/[;\t]/).map((x) => x.trim());
       const kind = kindRaw.toLowerCase();
       if (!addr) return bad.push(i + 1);
-      const t = newTarget("ping");
-      t.name = name || addr;
-      t.group = group;
-      if (kind === "sip" || kind.startsWith("sip/")) t.check = { kind: "sip", server: addr, transport: kind.endsWith("tcp") ? "tcp" : kind.endsWith("tls") ? "tls" : "udp" };
+      const tg = newTarget("ping");
+      tg.name = name || addr;
+      tg.group = group;
+      if (kind === "sip" || kind.startsWith("sip/")) tg.check = { kind: "sip", server: addr, transport: kind.endsWith("tcp") ? "tcp" : kind.endsWith("tls") ? "tls" : "udp" };
       else if (kind.startsWith("tcp") || kind.startsWith("tls")) {
         const port = Number(kind.split(":")[1] ?? (kind.startsWith("tls") ? 443 : 80));
-        t.check = { kind: "tcp", host: addr, port, tls: kind.startsWith("tls") };
-      } else if (kind === "http" || kind === "web" || addr.startsWith("http")) t.check = { kind: "http", url: addr.startsWith("http") ? addr : `https://${addr}`, expect: null };
-      else if (kind === "ping") t.check = { kind: "ping", host: addr };
+        tg.check = { kind: "tcp", host: addr, port, tls: kind.startsWith("tls") };
+      } else if (kind === "http" || kind === "web" || addr.startsWith("http")) tg.check = { kind: "http", url: addr.startsWith("http") ? addr : `https://${addr}`, expect: null };
+      else if (kind === "ping") tg.check = { kind: "ping", host: addr };
       else return bad.push(i + 1);
-      out.push(t);
+      out.push(tg);
     });
     return { out, bad };
   }, [text]);
@@ -329,38 +329,37 @@ function ImportList(props: { config: MonitorConfig; onSave: (c: MonitorConfig) =
 
   return (
     <div className="drawer-backdrop" onClick={props.onClose}>
-      <aside className="drawer drawer--form" role="dialog" aria-modal="true" aria-label="Importar lista" onClick={(e) => e.stopPropagation()}>
+      <aside className="drawer drawer--form" role="dialog" aria-modal="true" aria-label={t("Importar lista")} onClick={(e) => e.stopPropagation()}>
         <header className="drawer__head">
           <div>
-            <span className="muted">Monitor</span>
-            <h2 className="display-23">Importar lista</h2>
+            <span className="muted">{t("Monitor")}</span>
+            <h2 className="display-23">{t("Importar lista")}</h2>
           </div>
-          <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar">
+          <button type="button" className="icon-btn" onClick={props.onClose} aria-label={t("Fechar")}>
             <X size={18} aria-hidden />
           </button>
         </header>
         <div className="drawer__body">
           <p className="muted small">
-            Uma linha por item, separado por ponto e vírgula (ou cole direto do Excel): <code>nome;endereço;tipo;grupo</code>. Tipos: <code>ping</code> (padrão), <code>sip</code>, <code>sip/tcp</code>, <code>sip/tls</code>,{" "}
-            <code>tcp:5060</code>, <code>tls:5061</code>, <code>web</code>.
+            {rich("Uma linha por item, separado por ponto e vírgula (ou cole direto do Excel): <code>nome;endereço;tipo;grupo</code>. Tipos: <code>ping</code> (padrão), <code>sip</code>, <code>sip/tcp</code>, <code>sip/tls</code>, <code>tcp:5060</code>, <code>tls:5061</code>, <code>web</code>.")}
           </p>
           <textarea
             className="input textarea mono"
             rows={12}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={"PABX Matriz;pabx.cliente.com.br;sip;Cliente X\nGateway Matriz;192.168.0.1;ping;Cliente X\nPainel Yeastar;https://pabx.cliente.com.br;web;Cliente X"}
+            placeholder={t("PABX Matriz;pabx.cliente.com.br;sip;Cliente X\nGateway Matriz;192.168.0.1;ping;Cliente X\nPainel Yeastar;https://pabx.cliente.com.br;web;Cliente X")}
           />
           <p className="muted small">
-            {parsed.out.length} item(ns) reconhecido(s){parsed.bad.length ? ` · linhas ignoradas: ${parsed.bad.join(", ")}` : ""}
+            {t("{length} item(ns) reconhecido(s)", { length: parsed.out.length })}{parsed.bad.length ? t(" · linhas ignoradas: {v0}", { v0: parsed.bad.join(", ") }) : ""}
           </p>
           {err && <p className="error">{err}</p>}
           <div className="toolbar">
             <button type="button" className="btn btn--primary" disabled={!parsed.out.length} onClick={save}>
-              Adicionar {parsed.out.length || ""}
+              {t("Adicionar")} {parsed.out.length || ""}
             </button>
             <button type="button" className="btn" onClick={props.onClose}>
-              Cancelar
+              {t("Cancelar")}
             </button>
           </div>
         </div>

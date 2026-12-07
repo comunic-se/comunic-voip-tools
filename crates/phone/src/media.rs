@@ -1,6 +1,7 @@
 //! Motor de mídia: um fluxo RTP por chamada e um relógio de 20 ms que junta microfone, fone,
 //! tons e a conferência (cada participante ouve o microfone + os outros).
 
+use comunic_core::{tr, trf};
 use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -50,7 +51,11 @@ pub fn allocate(range: (u16, u16)) -> Result<Ports, String> {
         };
         return Ok(Ports { rtp, rtcp: Some(rtcp), port });
     }
-    Err(format!("nenhuma porta RTP livre entre {lo} e {hi}"))
+    Err(trf!(
+        "nenhuma porta RTP livre entre {lo} e {hi}",
+        "no free RTP port between {lo} and {hi}",
+        "{lo} 到 {hi} 之间没有空闲的 RTP 端口"
+    ))
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -177,7 +182,14 @@ impl MediaStream {
         let (srtp_tx, srtp_rx) = match (&p.local_key, &p.neg.remote_crypto) {
             (Some(l), Some(r)) => (Some(srtp::Context::from_b64(l)?), Some(srtp::Context::from_b64(&r.key)?)),
             (None, None) => (None, None),
-            _ => return Err("SRTP combinado só de um lado".into()),
+            _ => {
+                return Err(tr!(
+                    "SRTP combinado só de um lado",
+                    "SRTP agreed by one side only",
+                    "仅一方协商了 SRTP"
+                )
+                .into())
+            }
         };
         let rate = p.neg.codec.sample_rate();
         let mut ssrc = [0u8; 4];

@@ -6,6 +6,7 @@ import { core, br, errorText, newJob, type MtrSnapshot, type PingUpdate } from "
 /** Milissegundos: uma casa decimal abaixo de 10 ms (rede local), inteiro acima. */
 const ms = (v: number | null) => br(v, v != null && v < 10 ? 1 : 0);
 import { FindingList, LiveChart, Tile } from "./ui";
+import { t } from "../i18n";
 
 export type Tool = { kind: "ping" | "mtr"; target: string };
 
@@ -17,13 +18,13 @@ export function ToolDrawer({ tool, onClose }: { tool: Tool; onClose: () => void 
   }, [onClose]);
   return (
     <div className="drawer-backdrop" onClick={onClose}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={`${tool.kind === "ping" ? "Ping" : "MTR"} ${tool.target}`} onClick={(e) => e.stopPropagation()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={`${tool.kind === "ping" ? t("Ping") : "MTR"} ${tool.target}`} onClick={(e) => e.stopPropagation()}>
         <header className="drawer__head">
           <div>
-            <span className="muted">{tool.kind === "ping" ? "Ping contínuo" : "MTR (traceroute contínuo)"}</span>
+            <span className="muted">{tool.kind === "ping" ? t("Ping contínuo") : t("MTR (traceroute contínuo)")}</span>
             <h2 className="display-23 mono">{tool.target}</h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t("Fechar")}>
             <X size={18} aria-hidden />
           </button>
         </header>
@@ -64,14 +65,14 @@ function PingView({ target }: { target: string }) {
       <LiveChart values={series} />
       {last && (
         <div className="tiles tiles--2">
-          <Tile label="Última" value={last.rtt_ms != null ? `${br(last.rtt_ms, 1)} ms` : "Perdido"} level={last.rtt_ms != null ? "ok" : "critical"} />
-          <Tile label="Média" value={`${br(last.avg_ms, 1)} ms`} sub={`mín ${br(last.best_ms, 1)} · máx ${br(last.worst_ms, 1)}`} level={lvl((last.avg_ms ?? 0) < 100, (last.avg_ms ?? 0) < 150)} />
-          <Tile label="Perda" value={`${br(last.loss_pct, 1)}%`} sub={`${last.received} de ${last.sent}`} level={lvl(last.loss_pct < 1, last.loss_pct < 2)} />
-          <Tile label="Jitter" value={`${br(last.jitter_ms, 1)} ms`} level={lvl(last.jitter_ms < 20, last.jitter_ms < 30)} />
-          <Tile label="MOS · G.711" value={br(last.mos, 1)} sub={last.mos_label ?? undefined} level={last.mos == null ? "no_data" : lvl(last.mos >= 4, last.mos >= 3.6)} />
+          <Tile label={t("Última")} value={last.rtt_ms != null ? `${br(last.rtt_ms, 1)} ms` : t("Perdido")} level={last.rtt_ms != null ? "ok" : "critical"} />
+          <Tile label={t("Média")} value={`${br(last.avg_ms, 1)} ms`} sub={t("mín {best_ms} · máx {worst_ms}", { best_ms: br(last.best_ms, 1), worst_ms: br(last.worst_ms, 1) })} level={lvl((last.avg_ms ?? 0) < 100, (last.avg_ms ?? 0) < 150)} />
+          <Tile label={t("Perda")} value={`${br(last.loss_pct, 1)}%`} sub={t("{received} de {sent}", { received: last.received, sent: last.sent })} level={lvl(last.loss_pct < 1, last.loss_pct < 2)} />
+          <Tile label={t("Jitter")} value={`${br(last.jitter_ms, 1)} ms`} level={lvl(last.jitter_ms < 20, last.jitter_ms < 30)} />
+          <Tile label={t("MOS · G.711")} value={br(last.mos, 1)} sub={last.mos_label ?? undefined} level={last.mos == null ? "no_data" : lvl(last.mos >= 4, last.mos >= 3.6)} />
         </div>
       )}
-      {!last && !err && <p className="muted">Enviando pacotes…</p>}
+      {!last && !err && <p className="muted">{t("Enviando pacotes…")}</p>}
     </div>
   );
 }
@@ -81,7 +82,7 @@ function MtrView({ target }: { target: string }) {
   return (
     <div className="drawer__body">
       {err && <p className="error">{err}</p>}
-      {!last && !err && <p className="muted">Descobrindo o caminho…</p>}
+      {!last && !err && <p className="muted">{t("Descobrindo o caminho…")}</p>}
       {last && (
         <>
           <div className="table-wrap">
@@ -89,14 +90,14 @@ function MtrView({ target }: { target: string }) {
               <thead>
                 <tr>
                   <th className="num">#</th>
-                  <th>Salto</th>
-                  <th className="num">Perda</th>
-                  <th className="num">Enviados</th>
-                  <th className="num">Últ.</th>
-                  <th className="num">Méd.</th>
-                  <th className="num">Mín.</th>
-                  <th className="num">Máx.</th>
-                  <th className="num">Jitter</th>
+                  <th>{t("Salto")}</th>
+                  <th className="num">{t("Perda")}</th>
+                  <th className="num">{t("Enviados")}</th>
+                  <th className="num">{t("Últ.")}</th>
+                  <th className="num">{t("Méd.")}</th>
+                  <th className="num">{t("Mín.")}</th>
+                  <th className="num">{t("Máx.")}</th>
+                  <th className="num">{t("Jitter")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -122,7 +123,7 @@ function MtrView({ target }: { target: string }) {
             </table>
           </div>
           <FindingList findings={last.findings} />
-          <p className="muted">Rodada {last.round}. Perda que aparece só no meio do caminho e some no destino é limitação do roteador, não problema.</p>
+          <p className="muted">{t("Rodada {round}. Perda que aparece só no meio do caminho e some no destino é limitação do roteador, não problema.", { round: last.round })}</p>
         </>
       )}
     </div>

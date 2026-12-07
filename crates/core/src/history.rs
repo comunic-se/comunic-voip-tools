@@ -3,6 +3,7 @@
 //!
 //! Os arquivos ficam na pasta de dados do app; quem chama informa a pasta.
 
+use crate::{tr, trf};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -57,13 +58,19 @@ fn path(dir: &Path, id: &str) -> Result<PathBuf, String> {
     if valid_id(id) {
         Ok(dir.join(format!("{id}.json")))
     } else {
-        Err("identificador inválido".into())
+        Err(tr!("identificador inválido", "invalid identifier", "标识符无效").into())
     }
 }
 
 /// Salva e devolve o registro com id e data preenchidos.
 pub fn save(dir: &Path, mut e: Entry) -> Result<Entry, String> {
-    fs::create_dir_all(dir).map_err(|err| format!("não foi possível criar a pasta do histórico: {err}"))?;
+    fs::create_dir_all(dir).map_err(|err| {
+        trf!(
+            "não foi possível criar a pasta do histórico: {err}",
+            "could not create the history folder: {err}",
+            "无法创建历史文件夹：{err}"
+        )
+    })?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     if e.created_ms == 0 {
         e.created_ms = now;
@@ -74,7 +81,8 @@ pub fn save(dir: &Path, mut e: Entry) -> Result<Entry, String> {
     }
     e.label = e.label.trim().chars().take(120).collect();
     let json = serde_json::to_vec_pretty(&e).map_err(|err| err.to_string())?;
-    fs::write(path(dir, &e.id)?, json).map_err(|err| format!("não foi possível salvar: {err}"))?;
+    fs::write(path(dir, &e.id)?, json)
+        .map_err(|err| trf!("não foi possível salvar: {err}", "could not save: {err}", "无法保存：{err}"))?;
     Ok(e)
 }
 
@@ -100,7 +108,8 @@ pub fn list(dir: &Path) -> Vec<Summary> {
 }
 
 pub fn get(dir: &Path, id: &str) -> Result<Entry, String> {
-    let b = fs::read(path(dir, id)?).map_err(|_| "registro não encontrado".to_string())?;
+    let b = fs::read(path(dir, id)?)
+        .map_err(|_| tr!("registro não encontrado", "record not found", "未找到记录").to_string())?;
     serde_json::from_slice(&b).map_err(|e| e.to_string())
 }
 

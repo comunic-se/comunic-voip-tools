@@ -3,6 +3,7 @@
 
 use aes::cipher::{KeyIvInit, StreamCipher};
 use base64::Engine;
+use comunic_core::tr;
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
 
@@ -95,7 +96,10 @@ impl Context {
         let b = base64::engine::general_purpose::STANDARD
             .decode(key.trim())
             .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(key.trim()))
-            .map_err(|_| "chave SRTP inválida (base64)".to_string())?;
+            .map_err(|_| {
+                tr!("chave SRTP inválida (base64)", "invalid SRTP key (base64)", "SRTP 密钥无效（base64）")
+                    .to_string()
+            })?;
         if b.len() < 30 {
             return Err("chave SRTP curta".into());
         }

@@ -6,6 +6,7 @@ import { Estabilidade } from "./testes/Estabilidade";
 import { Velocidade } from "./testes/Velocidade";
 import { SipAlg } from "./testes/SipAlg";
 import { Historico } from "./testes/Historico";
+import { t } from "../i18n";
 
 type Tab = "ping" | "estabilidade" | "velocidade" | "sipalg" | "historico";
 const tabs: Tab[] = ["ping", "estabilidade", "velocidade", "sipalg", "historico"];
@@ -33,17 +34,17 @@ export function Testes() {
   return (
     <div className="page">
       <header className="page__head">
-        <h1 className="display-37">Testes</h1>
+        <h1 className="display-37">{t("Testes")}</h1>
         <Tabs
-          label="Testes"
+          label={t("Testes")}
           value={tab}
           onChange={change}
           tabs={[
-            { id: "ping", label: "Ping e MTR", icon: <Waypoints size={16} aria-hidden /> },
-            { id: "estabilidade", label: "Estabilidade", icon: <Activity size={16} aria-hidden /> },
-            { id: "velocidade", label: "Velocidade", icon: <Gauge size={16} aria-hidden /> },
-            { id: "sipalg", label: "SIP ALG", icon: <ShieldAlert size={16} aria-hidden /> },
-            { id: "historico", label: "Histórico", icon: <History size={16} aria-hidden /> },
+            { id: "ping", label: t("Ping e MTR"), icon: <Waypoints size={16} aria-hidden /> },
+            { id: "estabilidade", label: t("Estabilidade"), icon: <Activity size={16} aria-hidden /> },
+            { id: "velocidade", label: t("Velocidade"), icon: <Gauge size={16} aria-hidden /> },
+            { id: "sipalg", label: t("SIP ALG"), icon: <ShieldAlert size={16} aria-hidden /> },
+            { id: "historico", label: t("Histórico"), icon: <History size={16} aria-hidden /> },
           ]}
         />
       </header>
