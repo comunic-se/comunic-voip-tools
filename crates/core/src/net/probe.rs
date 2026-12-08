@@ -6,6 +6,7 @@
 use crate::quality::{estimate, Codec, Measurement, VoiceQuality};
 use crate::verdict::{worst, Finding, Level};
 use crate::Cancel;
+use crate::{tr, trf};
 use comunic_probe::wire::{
     self, Cookie, EchoTrailer, ErrorCode, Msg, RtpHeader, COOKIE_LEN, DSCP_EF, RTP_HEADER_LEN,
 };
@@ -41,13 +42,23 @@ pub fn target(explicit: Option<&str>) -> Result<Target, String> {
             Some((h, p)) if p.parse::<u16>().is_ok() => (h, p.parse().unwrap_or(wire::DEFAULT_CONTROL_PORT)),
             _ => (spec, wire::DEFAULT_CONTROL_PORT),
         };
-        let ip = super::resolve_v4(host).ok_or_else(|| format!("não foi possível resolver \"{host}\""))?;
+        let ip = super::resolve_v4(host).ok_or_else(|| {
+            trf!(
+                "não foi possível resolver \"{host}\"",
+                "could not resolve \"{host}\"",
+                "无法解析 \"{host}\""
+            )
+        })?;
         return Ok(Target { ip, control_port: port, label: spec.to_string() });
     }
     default_server()
         .map(|ip| Target { ip, control_port: wire::DEFAULT_CONTROL_PORT, label: DEFAULT_LABEL.into() })
         .ok_or_else(|| {
-            format!("{DEFAULT_LABEL} ainda não configurado nesta versão (use COMUNIC_PROBE_SERVER)")
+            trf!(
+                "{DEFAULT_LABEL} ainda não configurado nesta versão (use COMUNIC_PROBE_SERVER)",
+                "{DEFAULT_LABEL} is not configured in this version (use COMUNIC_PROBE_SERVER)",
+                "此版本尚未配置 {DEFAULT_LABEL}（请使用 COMUNIC_PROBE_SERVER）"
+            )
         })
 }
 
@@ -97,19 +108,46 @@ pub fn hello(s: &UdpSocket, t: &Target, port: u16) -> Result<Hello, String> {
         Some((Msg::Cookie { cookie, seen, alt_port, rtp_port, .. }, rtt_ms)) => {
             Ok(Hello { cookie, seen, alt_port, rtp_port, rtt_ms })
         }
-        Some((Msg::Error(e), _)) => Err(e.label().into()),
-        Some(_) => Err("resposta inesperada".into()),
-        None => Err(format!("sem resposta na porta {port}/UDP")),
+        Some((Msg::Error(e), _)) => Err(match e {
+            ErrorCode::BadCookie => {
+                tr!("cookie inválido ou vencido", "invalid or expired cookie", "cookie 无效或已过期")
+            }
+            ErrorCode::Busy => tr!(
+                "servidor ocupado ou limite deste IP atingido",
+                "server busy or this IP's limit reached",
+                "服务器繁忙或此 IP 已达上限"
+            ),
+            ErrorCode::Invalid => tr!("pedido inválido", "invalid request", "无效请求"),
+        }
+        .into()),
+        Some(_) => Err(tr!("resposta inesperada", "unexpected reply", "意外的响应").into()),
+        None => Err(trf!(
+            "sem resposta na porta {port}/UDP",
+            "no answer on port {port}/UDP",
+            "端口 {port}/UDP 无响应"
+        )),
     }
 }
 
 fn unreachable(t: &Target, port: u16) -> Finding {
     Finding::new(
         Level::Critical,
-        format!("{} sem resposta", if t.label == DEFAULT_LABEL { DEFAULT_LABEL } else { "Servidor de testes" }),
-        format!("Nenhuma resposta na porta UDP {port}: saída UDP bloqueada no firewall, sem internet ou servidor fora do ar."),
+        if t.label == DEFAULT_LABEL {
+            tr!("Servidor Comunic sem resposta", "Comunic Server not answering", "Comunic 服务器无响应")
+        } else {
+            tr!("Servidor de testes sem resposta", "Test server not answering", "测试服务器无响应")
+        },
+        trf!(
+            "Nenhuma resposta na porta UDP {port}: saída UDP bloqueada no firewall, sem internet ou servidor fora do ar.",
+            "No answer on UDP port {port}: outgoing UDP blocked by the firewall, no internet, or the server is down.",
+            "UDP 端口 {port} 无响应：防火墙阻断了 UDP 出站、没有网络，或服务器已离线。"
+        ),
     )
-    .with_action(format!("Libere a saída UDP {port} (e a faixa de RTP) no firewall e repita o teste."))
+    .with_action(trf!(
+        "Libere a saída UDP {port} (e a faixa de RTP) no firewall e repita o teste.",
+        "Allow outgoing UDP {port} (and the RTP range) on the firewall and run the test again.",
+        "请在防火墙放行 UDP {port} 出站（以及 RTP 端口范围），然后重新测试。"
+    ))
 }
 
 // ---------------------------------------------------------------- eco RTP
@@ -221,16 +259,18 @@ pub fn rtp_echo(
         finding: Finding::new(Level::NoData, "", ""),
     };
     let done = |mut r: EchoResult| {
-        r.finding = r
-            .findings
-            .iter()
-            .max_by_key(|f| f.level)
-            .cloned()
-            .unwrap_or_else(|| Finding::new(Level::NoData, "Sem resultado", ""));
+        r.finding =
+            r.findings.iter().max_by_key(|f| f.level).cloned().unwrap_or_else(|| {
+                Finding::new(Level::NoData, tr!("Sem resultado", "No result", "无结果"), "")
+            });
         r
     };
     let Ok(s) = UdpSocket::bind("0.0.0.0:0") else {
-        r.findings.push(Finding::new(Level::Critical, "Não foi possível abrir um socket UDP", ""));
+        r.findings.push(Finding::new(
+            Level::Critical,
+            tr!("Não foi possível abrir um socket UDP", "Could not open a UDP socket", "无法打开 UDP 套接字"),
+            "",
+        ));
         return done(r);
     };
     let h = match hello(&s, t, t.control_port) {
@@ -328,10 +368,19 @@ pub fn rtp_echo(
         r.findings.push(
             Finding::new(
                 Level::Critical,
-                "Voz não chegou ao servidor",
-                format!("O servidor respondeu ao controle, mas nenhum pacote de voz chegou pela porta UDP {}: RTP bloqueado na saída.", h.rtp_port),
+                tr!("Voz não chegou ao servidor", "Voice didn't reach the server", "语音未到达服务器"),
+                trf!(
+                    "O servidor respondeu ao controle, mas nenhum pacote de voz chegou pela porta UDP {}: RTP bloqueado na saída.",
+                    "The server answered the control channel, but no voice packet arrived on UDP port {}: outgoing RTP is blocked.",
+                    "服务器响应了控制通道，但 UDP 端口 {} 没有收到任何语音包：出站 RTP 被阻断。",
+                    h.rtp_port
+                ),
             )
-            .with_action("Libere a saída UDP da faixa de RTP do PABX (ex.: 10000–20000) no firewall."),
+            .with_action(tr!(
+                "Libere a saída UDP da faixa de RTP do PABX (ex.: 10000–20000) no firewall.",
+                "Allow outgoing UDP for the PBX RTP range (e.g. 10000–20000) on the firewall.",
+                "请在防火墙放行 PBX 的 RTP 端口范围（例如 10000–20000）的 UDP 出站。"
+            )),
         );
         return done(r);
     }
@@ -368,14 +417,7 @@ pub fn rtp_echo(
     let up = dir(up_loss, up_jitter);
     let down = dir(down_loss, down_jitter);
 
-    for (name, d, action) in [
-        (
-            "envio (computador → internet)",
-            &up,
-            "Verifique o upload do link, Wi-Fi e uso da banda por outros equipamentos.",
-        ),
-        ("recebimento (internet → computador)", &down, "Verifique o download do link, Wi-Fi e a operadora."),
-    ] {
+    for (is_up, d) in [(true, &up), (false, &down)] {
         let lvl = if d.loss_pct >= 3.0 || d.jitter_ms >= 50.0 {
             Level::Critical
         } else if d.loss_pct >= 1.0 || d.jitter_ms >= 30.0 {
@@ -383,17 +425,59 @@ pub fn rtp_echo(
         } else {
             Level::Ok
         };
-        let detail = format!(
+        let detail = trf!(
             "Perda {}%, jitter {} ms, MOS {} ({}).",
+            "Loss {}%, jitter {} ms, MOS {} ({}).",
+            "丢包 {}%，抖动 {} 毫秒，MOS {}（{}）。",
             crate::net::br(d.loss_pct, 1),
             crate::net::br(d.jitter_ms, 1),
             crate::net::br(d.quality.mos, 1),
             d.quality.label.to_lowercase()
         );
-        let title = match lvl {
-            Level::Ok => format!("Voz boa no {name}"),
-            Level::Warning => format!("Voz com falhas no {name}"),
-            _ => format!("Voz ruim no {name}"),
+        let title = match (lvl, is_up) {
+            (Level::Ok, true) => tr!(
+                "Voz boa no envio (computador → internet)",
+                "Good voice on upload (computer → internet)",
+                "上行语音良好（电脑 → 互联网）"
+            ),
+            (Level::Ok, false) => tr!(
+                "Voz boa no recebimento (internet → computador)",
+                "Good voice on download (internet → computer)",
+                "下行语音良好（互联网 → 电脑）"
+            ),
+            (Level::Warning, true) => tr!(
+                "Voz com falhas no envio (computador → internet)",
+                "Voice with glitches on upload (computer → internet)",
+                "上行语音有断续（电脑 → 互联网）"
+            ),
+            (Level::Warning, false) => tr!(
+                "Voz com falhas no recebimento (internet → computador)",
+                "Voice with glitches on download (internet → computer)",
+                "下行语音有断续（互联网 → 电脑）"
+            ),
+            (_, true) => tr!(
+                "Voz ruim no envio (computador → internet)",
+                "Poor voice on upload (computer → internet)",
+                "上行语音差（电脑 → 互联网）"
+            ),
+            (_, false) => tr!(
+                "Voz ruim no recebimento (internet → computador)",
+                "Poor voice on download (internet → computer)",
+                "下行语音差（互联网 → 电脑）"
+            ),
+        };
+        let action = if is_up {
+            tr!(
+                "Verifique o upload do link, Wi-Fi e uso da banda por outros equipamentos.",
+                "Check the link's upload, Wi-Fi and bandwidth used by other devices.",
+                "请检查链路上行带宽、Wi-Fi 以及其他设备占用的带宽。"
+            )
+        } else {
+            tr!(
+                "Verifique o download do link, Wi-Fi e a operadora.",
+                "Check the link's download, Wi-Fi and the carrier.",
+                "请检查链路下行带宽、Wi-Fi 以及运营商。"
+            )
         };
         let mut f = Finding::new(lvl, title, detail);
         if lvl != Level::Ok {
@@ -405,30 +489,55 @@ pub fn rtp_echo(
         r.findings.push(
             Finding::new(
                 Level::Warning,
-                "Atraso alto até o servidor",
-                format!("Ida e volta média de {} ms: conversa com eco e atropelos.", crate::net::br(rtt, 0)),
+                tr!("Atraso alto até o servidor", "High delay to the server", "到服务器的延迟高"),
+                trf!(
+                    "Ida e volta média de {} ms: conversa com eco e atropelos.",
+                    "Average round trip of {} ms: conversations with echo and talk-over.",
+                    "平均往返 {} 毫秒：通话会有回声和抢话。",
+                    crate::net::br(rtt, 0)
+                ),
             )
-            .with_action("Rode o MTR para ver em que salto o atraso aparece."),
+            .with_action(tr!(
+                "Rode o MTR para ver em que salto o atraso aparece.",
+                "Run MTR to see at which hop the delay appears.",
+                "运行 MTR 查看延迟出现在哪一跳。"
+            )),
         );
     }
     match (r.dscp_sent, r.dscp_at_server) {
         (Some(_), Some(DSCP_EF)) => r.findings.push(Finding::new(
             Level::Ok,
-            "Marcação de voz (DSCP EF) preservada",
-            "Os pacotes saíram e chegaram com DSCP 46: o caminho respeita a marcação de QoS.",
+            tr!("Marcação de voz (DSCP EF) preservada", "Voice marking (DSCP EF) preserved", "语音标记（DSCP EF）已保留"),
+            tr!(
+                "Os pacotes saíram e chegaram com DSCP 46: o caminho respeita a marcação de QoS.",
+                "Packets left and arrived with DSCP 46: the path honors the QoS marking.",
+                "数据包以 DSCP 46 发出并到达：路径保留了 QoS 标记。"
+            ),
         )),
         (Some(_), Some(other)) => r.findings.push(
             Finding::new(
                 Level::Warning,
-                "Marcação de voz (DSCP) removida no caminho",
-                format!("Os pacotes saíram com DSCP 46 (EF) e chegaram com DSCP {other}. Na internet isso é comum; em link dedicado/MPLS com QoS contratado, não deveria acontecer."),
+                tr!("Marcação de voz (DSCP) removida no caminho", "Voice marking (DSCP) removed along the path", "语音标记（DSCP）在路径中被移除"),
+                trf!(
+                    "Os pacotes saíram com DSCP 46 (EF) e chegaram com DSCP {other}. Na internet isso é comum; em link dedicado/MPLS com QoS contratado, não deveria acontecer.",
+                    "Packets left with DSCP 46 (EF) and arrived with DSCP {other}. Common on the internet; on a dedicated/MPLS link with contracted QoS it shouldn't happen.",
+                    "数据包以 DSCP 46（EF）发出，到达时为 DSCP {other}。在互联网上很常见；但在签约了 QoS 的专线/MPLS 上不应发生。"
+                ),
             )
-            .with_action("Confira as regras de QoS do roteador/firewall e, se houver QoS contratado, abra chamado na operadora."),
+            .with_action(tr!(
+                "Confira as regras de QoS do roteador/firewall e, se houver QoS contratado, abra chamado na operadora.",
+                "Check the router/firewall QoS rules and, if QoS is contracted, open a ticket with the carrier.",
+                "请检查路由器/防火墙的 QoS 规则；如果签约了 QoS，请向运营商报障。"
+            )),
         ),
         (None, _) if dscp => r.findings.push(Finding::new(
             Level::NoData,
-            "DSCP não testado",
-            "Este sistema não deixa o programa marcar DSCP sem uma política de QoS (no Windows: GPO de QoS para o Comunic - Voip Tools).",
+            tr!("DSCP não testado", "DSCP not tested", "未测试 DSCP"),
+            tr!(
+                "Este sistema não deixa o programa marcar DSCP sem uma política de QoS (no Windows: GPO de QoS para o Comunic - Voip Tools).",
+                "This system doesn't let the program mark DSCP without a QoS policy (on Windows: a QoS GPO for Comunic - Voip Tools).",
+                "没有 QoS 策略时，此系统不允许程序标记 DSCP（Windows 上需为 Comunic - Voip Tools 配置 QoS 组策略）。"
+            ),
         )),
         _ => {}
     }
@@ -492,12 +601,10 @@ pub fn nat(t: &Target, max_wait_s: u16, cancel: &Cancel, mut on: impl FnMut(NatE
     };
     let done = |mut r: NatResult| {
         let lvl = worst(&r.findings);
-        r.finding = r
-            .findings
-            .iter()
-            .find(|f| f.level == lvl)
-            .cloned()
-            .unwrap_or_else(|| Finding::new(Level::NoData, "Sem resultado", ""));
+        r.finding =
+            r.findings.iter().find(|f| f.level == lvl).cloned().unwrap_or_else(|| {
+                Finding::new(Level::NoData, tr!("Sem resultado", "No result", "无结果"), "")
+            });
         r
     };
     let Ok(main) = UdpSocket::bind("0.0.0.0:0") else { return done(r) };
@@ -609,10 +716,18 @@ pub fn nat(t: &Target, max_wait_s: u16, cancel: &Cancel, mut on: impl FnMut(NatE
         r.findings.push(
             Finding::new(
                 Level::Warning,
-                "NAT simétrico",
-                "A porta pública muda para cada destino: STUN não resolve e o áudio pode ficar mudo se o PABX não tratar NAT.",
+                tr!("NAT simétrico", "Symmetric NAT", "对称型 NAT"),
+                tr!(
+                    "A porta pública muda para cada destino: STUN não resolve e o áudio pode ficar mudo se o PABX não tratar NAT.",
+                    "The public port changes for each destination: STUN doesn't help and audio may be silent if the PBX doesn't handle NAT.",
+                    "每个目标的公网端口都不同：STUN 无效，如果 PBX 不处理 NAT，可能出现无声。"
+                ),
             )
-            .with_action("Use o PABX/SBC com NAT (rport/comedia) ou configure encaminhamento de portas no roteador."),
+            .with_action(tr!(
+                "Use o PABX/SBC com NAT (rport/comedia) ou configure encaminhamento de portas no roteador.",
+                "Use NAT handling on the PBX/SBC (rport/comedia) or set up port forwarding on the router.",
+                "在 PBX/SBC 上启用 NAT 处理（rport/comedia），或在路由器上配置端口转发。"
+            )),
         );
     }
     if !cancel.is_cancelled() {
@@ -620,28 +735,55 @@ pub fn nat(t: &Target, max_wait_s: u16, cancel: &Cancel, mut on: impl FnMut(NatE
             (Some(d), k) if d <= 60 => r.findings.push(
                 Finding::new(
                     Level::Critical,
-                    format!("Roteador fecha a sessão UDP em até {d} s"),
-                    format!("{}Sem tráfego, a porta é fechada rápido: o ramal deixa de receber chamadas entre um registro e outro.", k.map(|k| format!("Aguentou {k} s, caiu com {d} s. ")).unwrap_or_default()),
+                    trf!("Roteador fecha a sessão UDP em até {d} s", "Router closes the UDP session within {d} s", "路由器在 {d} 秒内关闭 UDP 会话"),
+                    trf!(
+                        "{}Sem tráfego, a porta é fechada rápido: o ramal deixa de receber chamadas entre um registro e outro.",
+                        "{}Without traffic the port closes quickly: the extension stops receiving calls between registrations.",
+                        "{}没有流量时端口很快关闭：分机在两次注册之间将收不到来电。",
+                        k.map(|k| trf!("Aguentou {k} s, caiu com {d} s. ", "Held {k} s, dropped at {d} s. ", "保持了 {k} 秒，在 {d} 秒时断开。"))
+                            .unwrap_or_default()
+                    ),
                 )
-                .with_action("Use registro a cada 30 s ou keep-alive (OPTIONS/CRLF) a cada 20 s nos ramais, ou aumente o tempo de UDP no roteador."),
+                .with_action(tr!(
+                    "Use registro a cada 30 s ou keep-alive (OPTIONS/CRLF) a cada 20 s nos ramais, ou aumente o tempo de UDP no roteador.",
+                    "Register every 30 s or send keep-alives (OPTIONS/CRLF) every 20 s on the extensions, or raise the UDP timeout on the router.",
+                    "让分机每 30 秒注册一次或每 20 秒发送保活（OPTIONS/CRLF），或在路由器上调高 UDP 超时。"
+                )),
             ),
             (Some(d), k) => r.findings.push(
                 Finding::new(
                     if d <= 120 { Level::Warning } else { Level::Ok },
-                    format!("Sessão UDP fecha entre {} e {d} s", k.unwrap_or(0)),
-                    "Abaixo do intervalo de registro padrão (geralmente 300 s ou mais), o ramal pode ficar inalcançável.",
+                    trf!("Sessão UDP fecha entre {} e {d} s", "UDP session closes between {} and {d} s", "UDP 会话在 {} 到 {d} 秒之间关闭", k.unwrap_or(0)),
+                    tr!(
+                        "Abaixo do intervalo de registro padrão (geralmente 300 s ou mais), o ramal pode ficar inalcançável.",
+                        "Below the default registration interval (usually 300 s or more), the extension may become unreachable.",
+                        "低于默认注册间隔（通常 300 秒或更长），分机可能无法被呼叫。"
+                    ),
                 )
-                .with_action(format!("Ajuste o registro/keep-alive dos ramais para menos de {} s.", k.unwrap_or(30).max(15))),
+                .with_action(trf!(
+                    "Ajuste o registro/keep-alive dos ramais para menos de {} s.",
+                    "Set the extensions' registration/keep-alive below {} s.",
+                    "将分机的注册/保活间隔设为小于 {} 秒。",
+                    k.unwrap_or(30).max(15)
+                )),
             ),
             (None, Some(k)) => r.findings.push(Finding::new(
                 Level::Ok,
-                format!("Sessão UDP mantida por pelo menos {k} s"),
-                "O roteador não fechou a porta em nenhum dos silêncios testados.",
+                trf!("Sessão UDP mantida por pelo menos {k} s", "UDP session kept for at least {k} s", "UDP 会话至少保持了 {k} 秒"),
+                tr!(
+                    "O roteador não fechou a porta em nenhum dos silêncios testados.",
+                    "The router didn't close the port in any of the silences tested.",
+                    "在所有测试的静默时长内，路由器都没有关闭端口。"
+                ),
             )),
             (None, None) => r.findings.push(Finding::new(
                 Level::Warning,
-                "Teste de sessão UDP inconclusivo",
-                "Nenhum retorno do servidor chegou: entrada UDP bloqueada ou servidor ocupado.",
+                tr!("Teste de sessão UDP inconclusivo", "UDP session test inconclusive", "UDP 会话测试无法确定"),
+                tr!(
+                    "Nenhum retorno do servidor chegou: entrada UDP bloqueada ou servidor ocupado.",
+                    "No callback from the server arrived: incoming UDP blocked or the server is busy.",
+                    "没有收到服务器的回传：入站 UDP 被阻断或服务器繁忙。"
+                ),
             )),
         }
     }
@@ -693,6 +835,14 @@ mod tests {
         #[cfg(target_os = "linux")]
         assert_eq!(r.dscp_at_server, Some(DSCP_EF));
         assert_ne!(r.finding.level, Level::Critical, "{:?}", r.findings);
+    }
+
+    #[test]
+    fn findings_follow_the_language() {
+        let t = Target { ip: Ipv4Addr::LOCALHOST, control_port: 9, label: DEFAULT_LABEL.into() };
+        let f = crate::i18n::with_lang(crate::i18n::Lang::En, || unreachable(&t, 7000));
+        assert_eq!(f.title, "Comunic Server not answering");
+        assert!(f.detail.contains("7000"));
     }
 
     #[test]

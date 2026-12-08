@@ -9,6 +9,7 @@
 //! * Toda requisição precisa de `User-Agent`. Muitas falhas de login bloqueiam o IP no PABX, então
 //!   credencial recusada não é repetida em seguida.
 
+use comunic_core::{tr, trf};
 use serde::Serialize;
 use serde_json::Value;
 use std::time::{Duration, Instant};
@@ -30,7 +31,11 @@ impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ApiError::Auth(s) | ApiError::Net(s) => f.write_str(s),
-            ApiError::Api(c, s) => write!(f, "o PABX respondeu erro {c}: {s}"),
+            ApiError::Api(c, s) => f.write_str(&trf!(
+                "o PABX respondeu erro {c}: {s}",
+                "the PBX answered error {c}: {s}",
+                "PBX 返回错误 {c}：{s}"
+            )),
         }
     }
 }
@@ -95,15 +100,15 @@ pub struct Trunk {
 /// Código de status de tronco da Yeastar → (texto, problema?).
 pub fn trunk_status(code: i64) -> (&'static str, bool) {
     match code {
-        1 => ("Livre", false),
-        2 => ("Em uso", false),
-        3 => ("Livre (sem monitoramento)", false),
-        4 => ("Registrando", false),
-        41 => ("Falha no registro", true),
-        42 => ("Inalcançável", true),
-        43 => ("Conta indisponível", true),
-        44 => ("Desativado", false),
-        _ => ("Desconhecido", false),
+        1 => (tr!("Livre", "Idle", "空闲"), false),
+        2 => (tr!("Em uso", "In use", "使用中"), false),
+        3 => (tr!("Livre (sem monitoramento)", "Idle (not monitored)", "空闲（未监控）"), false),
+        4 => (tr!("Registrando", "Registering", "注册中"), false),
+        41 => (tr!("Falha no registro", "Registration failed", "注册失败"), true),
+        42 => (tr!("Inalcançável", "Unreachable", "不可达"), true),
+        43 => (tr!("Conta indisponível", "Account unavailable", "账户不可用"), true),
+        44 => (tr!("Desativado", "Disabled", "已停用"), false),
+        _ => (tr!("Desconhecido", "Unknown", "未知"), false),
     }
 }
 
@@ -211,11 +216,17 @@ fn http(insecure: bool) -> reqwest::blocking::Client {
 fn net_error(e: reqwest::Error) -> ApiError {
     let t = e.to_string();
     ApiError::Net(if e.is_timeout() {
-        "o PABX não respondeu em 15 s".into()
+        tr!("o PABX não respondeu em 15 s", "the PBX did not answer within 15 s", "PBX 在 15 秒内无响应")
+            .into()
     } else if t.contains("certificate") || t.contains("certificado") {
-        "certificado HTTPS do PABX não confiável (marque \"aceitar certificado próprio\" se for o padrão do PABX)".into()
+        tr!("certificado HTTPS do PABX não confiável (marque \"aceitar certificado próprio\" se for o padrão do PABX)", "the PBX's HTTPS certificate is not trusted (check \"accept self-signed certificate\" if that is the PBX default)", "PBX 的 HTTPS 证书不受信任（如果这是 PBX 的默认设置，请勾选“接受自签名证书”）").into()
     } else if e.is_connect() {
-        "não conectou ao PABX (endereço, porta 8088 ou firewall)".into()
+        tr!(
+            "não conectou ao PABX (endereço, porta 8088 ou firewall)",
+            "could not connect to the PBX (address, port 8088 or firewall)",
+            "无法连接到 PBX（地址、端口 8088 或防火墙）"
+        )
+        .into()
     } else {
         t
     })
@@ -237,7 +248,11 @@ impl Client {
         let r = self.http.post(format!("{}{API}/{path}", self.base)).json(&body).send().map_err(net_error)?;
         let code = r.status().as_u16();
         let v: Value = r.json().map_err(|_| {
-            ApiError::Net(format!("resposta inválida do PABX (HTTP {code}); a API está ativa?"))
+            ApiError::Net(trf!(
+                "resposta inválida do PABX (HTTP {code}); a API está ativa?",
+                "invalid response from the PBX (HTTP {code}); is the API enabled?",
+                "PBX 响应无效（HTTP {code}）；API 是否已启用？"
+            ))
         })?;
         Ok(v)
     }
@@ -246,8 +261,10 @@ impl Client {
         let v = self
             .post("get_token", serde_json::json!({ "username": self.client_id, "password": self.secret }))?;
         self.store_token(&v).map_err(|(c, m)| {
-            ApiError::Auth(format!(
-                "Client ID/Secret recusados (erro {c}: {m}). Confira em Integrações → API no PABX."
+            ApiError::Auth(trf!(
+                "Client ID/Secret recusados (erro {c}: {m}). Confira em Integrações → API no PABX.",
+                "Client ID/Secret refused (error {c}: {m}). Check Integrations → API on the PBX.",
+                "Client ID/Secret 被拒绝（错误 {c}：{m}）。请检查 PBX 上的 集成 → API。"
             ))
         })
     }
@@ -299,7 +316,13 @@ impl Client {
             q.push(("access_token", tok));
             let r =
                 self.http.get(format!("{}{API}/{path}", self.base)).query(&q).send().map_err(net_error)?;
-            let v: Value = r.json().map_err(|e| ApiError::Net(format!("resposta inválida do PABX: {e}")))?;
+            let v: Value = r.json().map_err(|e| {
+                ApiError::Net(trf!(
+                    "resposta inválida do PABX: {e}",
+                    "invalid response from the PBX: {e}",
+                    "PBX 响应无效：{e}"
+                ))
+            })?;
             let code = v["errcode"].as_i64().unwrap_or(-1);
             if code == 0 {
                 return Ok(v);
@@ -312,7 +335,7 @@ impl Client {
             }
             return Err(ApiError::Api(code, msg));
         }
-        Err(ApiError::Api(-1, "token recusado".into()))
+        Err(ApiError::Api(-1, tr!("token recusado", "token refused", "令牌被拒绝").into()))
     }
 
     fn paged(&mut self, path: &str) -> Result<Vec<Value>, ApiError> {
@@ -375,11 +398,11 @@ pub fn listen(
     let host = req.uri().host().unwrap_or("").to_string();
     let tls = req.uri().scheme_str() == Some("wss");
     let port = req.uri().port_u16().unwrap_or(if tls { 443 } else { 80 });
-    let addr = (host.as_str(), port)
-        .to_socket_addrs()
-        .map_err(|e| e.to_string())?
-        .next()
-        .ok_or("endereço inválido")?;
+    let addr = (host.as_str(), port).to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or(tr!(
+        "endereço inválido",
+        "invalid address",
+        "地址无效"
+    ))?;
     let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(10)).map_err(|e| e.to_string())?;
     let _ = tcp.set_read_timeout(Some(Duration::from_secs(10)));
     let connector = if tls {
@@ -403,7 +426,14 @@ pub fn listen(
         }
         match ws.read() {
             Ok(Message::Text(t)) => parse_event(t.as_str()).into_iter().for_each(&mut on),
-            Ok(Message::Close(_)) => return Err("o PABX fechou a conexão de eventos".into()),
+            Ok(Message::Close(_)) => {
+                return Err(tr!(
+                    "o PABX fechou a conexão de eventos",
+                    "the PBX closed the events connection",
+                    "PBX 关闭了事件连接"
+                )
+                .into())
+            }
             Ok(_) => {}
             Err(tungstenite::Error::Io(e))
                 if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}

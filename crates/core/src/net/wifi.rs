@@ -3,6 +3,7 @@
 //! No Windows 11 (24H2+) listar redes exige a Localização do Windows ligada; isso é detectado
 //! e explicado ao técnico em vez de mostrar uma lista vazia.
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::time::Duration;
 
@@ -202,21 +203,29 @@ pub fn survey() -> WifiSurvey {
     if wifi_adapters.is_empty() {
         findings.push(Finding::new(
             Level::NoData,
-            "Sem placa Wi-Fi",
-            "Este computador não tem adaptador sem fio ativo.",
+            tr!("Sem placa Wi-Fi", "No Wi-Fi adapter", "无 Wi-Fi 网卡"),
+            tr!(
+                "Este computador não tem adaptador sem fio ativo.",
+                "This computer has no active wireless adapter.",
+                "此电脑没有已启用的无线网卡。"
+            ),
         ));
     } else if networks.is_empty() {
         let lower = raw.to_lowercase();
         if lower.contains("locali") || lower.contains("location") {
             findings.push(
-                Finding::new(Level::Warning, "O Windows bloqueou a lista de redes Wi-Fi", "No Windows 11, listar redes próximas exige a Localização ligada.")
-                    .with_action("Ative em Configurações → Privacidade e segurança → Localização, e permita para aplicativos da área de trabalho."),
+                Finding::new(Level::Warning, tr!("O Windows bloqueou a lista de redes Wi-Fi", "Windows blocked the Wi-Fi network list", "Windows 阻止了 Wi-Fi 网络列表"), tr!("No Windows 11, listar redes próximas exige a Localização ligada.", "On Windows 11, listing nearby networks requires Location to be on.", "在 Windows 11 上，列出附近网络需要开启“定位”。"))
+                    .with_action(tr!("Ative em Configurações → Privacidade e segurança → Localização, e permita para aplicativos da área de trabalho.", "Turn it on in Settings → Privacy & security → Location, and allow it for desktop apps.", "在 设置 → 隐私和安全性 → 定位 中开启，并允许桌面应用使用。")),
             );
         } else {
             findings.push(Finding::new(
                 Level::NoData,
-                "Nenhuma rede Wi-Fi encontrada",
-                "A placa não listou redes próximas.",
+                tr!("Nenhuma rede Wi-Fi encontrada", "No Wi-Fi network found", "未找到 Wi-Fi 网络"),
+                tr!(
+                    "A placa não listou redes próximas.",
+                    "The adapter did not list nearby networks.",
+                    "网卡未列出附近的网络。"
+                ),
             ));
         }
     }
@@ -230,14 +239,20 @@ pub fn survey() -> WifiSurvey {
                 findings.push(
                     Finding::new(
                         Level::Warning,
-                        format!("Canal {} congestionado", cur.channel),
-                        format!(
+                        trf!("Canal {} congestionado", "Channel {} congested", "信道 {} 拥挤", cur.channel),
+                        trf!(
                             "{} rede(s) disputam o canal onde você está ({}).",
+                            "{} network(s) compete for the channel you are on ({}).",
+                            "有 {} 个网络与你所在的信道（{}）竞争。",
                             h.networks.max(1),
                             cur.band
                         ),
                     )
-                    .with_action(format!("Mude o roteador para o canal {b}.")),
+                    .with_action(trf!(
+                        "Mude o roteador para o canal {b}.",
+                        "Move the router to channel {b}.",
+                        "将路由器切换到信道 {b}。"
+                    )),
                 );
             }
         }
@@ -245,17 +260,23 @@ pub fn survey() -> WifiSurvey {
             findings.push(
                 Finding::new(
                     Level::Warning,
-                    "Conectado em 2,4 GHz",
-                    "A mesma rede existe em 5 GHz, que tem menos interferência e é melhor para voz.",
+                    tr!("Conectado em 2,4 GHz", "Connected on 2.4 GHz", "连接在 2.4 GHz"),
+                    tr!("A mesma rede existe em 5 GHz, que tem menos interferência e é melhor para voz.", "The same network exists on 5 GHz, which has less interference and is better for voice.", "同一网络也有 5 GHz 频段，干扰更少，更适合语音。"),
                 )
-                .with_action("Conecte o telefone/computador na rede de 5 GHz."),
+                .with_action(tr!("Conecte o telefone/computador na rede de 5 GHz.", "Connect the phone/computer to the 5 GHz network.", "将电话/电脑连接到 5 GHz 网络。")),
             );
         }
         if findings.is_empty() {
             findings.push(Finding::new(
                 Level::Ok,
-                "Canal Wi-Fi tranquilo",
-                format!("Pouca disputa no canal {} ({}).", cur.channel, cur.band),
+                tr!("Canal Wi-Fi tranquilo", "Quiet Wi-Fi channel", "Wi-Fi 信道空闲"),
+                trf!(
+                    "Pouca disputa no canal {} ({}).",
+                    "Little contention on channel {} ({}).",
+                    "信道 {}（{}）竞争很少。",
+                    cur.channel,
+                    cur.band
+                ),
             ));
         }
     }

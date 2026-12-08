@@ -1,6 +1,7 @@
 //! Ícone na bandeja do sistema: o app (e o Monitor) continua rodando com a janela fechada.
 //! O ícone ganha um ponto verde/amarelo/vermelho com o estado do Monitor.
 
+use comunic_core::tr;
 use std::sync::Mutex;
 
 use comunic_core::verdict::Level;
@@ -13,7 +14,10 @@ const ID: &str = "principal";
 const BASE: &[u8] = include_bytes!("../icons/128x128.png");
 
 pub struct TrayState {
+    open: MenuItem<Wry>,
     status: MenuItem<Wry>,
+    monitor: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
     last: Mutex<Option<(Option<Level>, String)>>,
 }
 
@@ -61,10 +65,34 @@ fn icon(level: Option<Level>) -> Option<Image<'static>> {
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "abrir", "Abrir o Comunic - Voip Tools", true, None::<&str>)?;
-    let status = MenuItem::with_id(app, "status", "Monitor sem itens", false, None::<&str>)?;
-    let monitor = MenuItem::with_id(app, "monitor", "Ver o Monitor", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "sair", "Sair (para o Monitor)", true, None::<&str>)?;
+    let open = MenuItem::with_id(
+        app,
+        "abrir",
+        tr!("Abrir o Comunic - Voip Tools", "Open Comunic - Voip Tools", "打开 Comunic - Voip Tools"),
+        true,
+        None::<&str>,
+    )?;
+    let status = MenuItem::with_id(
+        app,
+        "status",
+        tr!("Monitor sem itens", "Monitor has no items", "监控中没有项目"),
+        false,
+        None::<&str>,
+    )?;
+    let monitor = MenuItem::with_id(
+        app,
+        "monitor",
+        tr!("Ver o Monitor", "View the Monitor", "查看监控"),
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(
+        app,
+        "sair",
+        tr!("Sair (para o Monitor)", "Quit (stops the Monitor)", "退出（停止监控）"),
+        true,
+        None::<&str>,
+    )?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&open, &sep, &status, &monitor, &sep2, &quit])?;
@@ -102,8 +130,23 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         b = b.icon(i);
     }
     b.build(app)?;
-    app.manage(TrayState { status, last: Mutex::new(None) });
+    app.manage(TrayState { open, status, monitor, quit, last: Mutex::new(None) });
     Ok(())
+}
+
+/// Textos do menu no idioma atual (depois de trocar o idioma no app).
+pub fn relabel(app: &AppHandle) {
+    let Some(st) = app.try_state::<TrayState>() else { return };
+    let _ = st.open.set_text(tr!(
+        "Abrir o Comunic - Voip Tools",
+        "Open Comunic - Voip Tools",
+        "打开 Comunic - Voip Tools"
+    ));
+    let _ = st.monitor.set_text(tr!("Ver o Monitor", "View the Monitor", "查看监控"));
+    let _ = st.quit.set_text(tr!("Sair (para o Monitor)", "Quit (stops the Monitor)", "退出（停止监控）"));
+    // força refazer a linha de status e a dica
+    *st.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    refresh(app);
 }
 
 /// Atualiza ícone, dica e a linha de status do menu (só quando mudou).
@@ -111,7 +154,7 @@ pub fn refresh(app: &AppHandle) {
     let Some(st) = app.try_state::<TrayState>() else { return };
     let (level, text) = match crate::monitor::summary(app) {
         Some((l, t)) => (Some(l), t),
-        None => (None, "Monitor sem itens".to_string()),
+        None => (None, tr!("Monitor sem itens", "Monitor has no items", "监控中没有项目").to_string()),
     };
     let mut last = st.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if last.as_ref() == Some(&(level, text.clone())) {

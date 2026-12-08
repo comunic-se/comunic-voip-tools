@@ -1,6 +1,7 @@
 //! Ligação do app com o discador: o telefone roda dentro do app (e continua na bandeja, para
 //! receber chamadas com a janela fechada). Eventos vão para a interface pelo canal "phone".
 
+use comunic_core::trf;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -27,7 +28,7 @@ fn on_event(app: &AppHandle, e: &PhoneEvent) {
             let _ = app
                 .notification()
                 .builder()
-                .title(format!("Chamada perdida de {who}"))
+                .title(trf!("Chamada perdida de {who}", "Missed call from {who}", "来自 {who} 的未接来电"))
                 .body(&call.account_label)
                 .show();
         }
@@ -42,8 +43,13 @@ fn on_event(app: &AppHandle, e: &PhoneEvent) {
                 let _ = app
                     .notification()
                     .builder()
-                    .title(format!("Chamada de {who}"))
-                    .body(format!("Para {} — abra o Comunic para atender.", call.account_label))
+                    .title(trf!("Chamada de {who}", "Call from {who}", "{who} 来电"))
+                    .body(trf!(
+                        "Para {} — abra o Comunic para atender.",
+                        "To {} — open Comunic to answer.",
+                        "呼叫 {} — 打开 Comunic 接听。",
+                        call.account_label
+                    ))
                     .show();
                 let a = app.clone();
                 let _ = app.run_on_main_thread(move || crate::tray::show(&a));

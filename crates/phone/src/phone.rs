@@ -1,6 +1,7 @@
 //! O discador: contas, chamadas, histórico e contatos. A interface (Tauri) chama estes métodos e
 //! recebe `PhoneEvent` pelo callback.
 
+use comunic_core::{tr, trf};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -432,9 +433,9 @@ impl Shared {
 
     fn send(&self, call: &str, cmd: Cmd) -> Result<(), String> {
         self.worker_of(call)
-            .ok_or("chamada não encontrada")?
+            .ok_or(tr!("chamada não encontrada", "call not found", "未找到通话"))?
             .send(cmd)
-            .map_err(|_| "conta parada".to_string())
+            .map_err(|_| tr!("conta parada", "account stopped", "账户已停止").to_string())
     }
 
     /// Esta chamada passa a ser a "em atendimento": as outras (fora da conferência) vão para espera.
@@ -531,7 +532,9 @@ impl Phone {
                                 sh.dtmf(&c, key);
                             }
                         }
-                        MediaEvent::AudioError(e) => sh.notice("error", &format!("Áudio: {e}")),
+                        MediaEvent::AudioError(e) => {
+                            sh.notice("error", &trf!("Áudio: {e}", "Audio: {e}", "音频：{e}"))
+                        }
                     }
                 }
             })
@@ -595,7 +598,14 @@ impl Phone {
         drop(w);
         // contas desativadas aparecem na lista
         for a in cfg.accounts.iter().filter(|a| !a.enabled) {
-            self.shared.account_state(a, "disabled", "Conta desativada", None, None, Reach::default());
+            self.shared.account_state(
+                a,
+                "disabled",
+                tr!("Conta desativada", "Account disabled", "账户已停用"),
+                None,
+                None,
+                Reach::default(),
+            );
         }
     }
 
@@ -608,7 +618,12 @@ impl Phone {
         cfg.merge_secrets(&old);
         for a in &cfg.accounts {
             if a.server.trim().is_empty() || a.user.trim().is_empty() {
-                return Err("Cada conta precisa de servidor e ramal.".into());
+                return Err(tr!(
+                    "Cada conta precisa de servidor e ramal.",
+                    "Each account needs a server and an extension.",
+                    "每个账户都需要服务器和分机。"
+                )
+                .into());
             }
         }
         cfg.save(&self.shared.dir)?;
@@ -651,22 +666,23 @@ impl Phone {
     pub fn dial(&self, account: Option<&str>, target: &str) -> Result<String, String> {
         let target = target.trim();
         if target.is_empty() {
-            return Err("Digite um número.".into());
+            return Err(tr!("Digite um número.", "Type a number.", "请输入号码。").into());
         }
         let cfg = self.shared.config();
         let acc = account
             .map(str::to_string)
             .or(cfg.default_account.clone())
             .or_else(|| cfg.accounts.iter().find(|a| a.enabled).map(|a| a.id.clone()))
-            .ok_or("Cadastre uma conta SIP para ligar.")?;
-        let tx = self
-            .shared
-            .workers
-            .lock()
-            .unwrap()
-            .get(&acc)
-            .cloned()
-            .ok_or("Conta desativada ou inexistente.")?;
+            .ok_or(tr!(
+                "Cadastre uma conta SIP para ligar.",
+                "Add a SIP account to make calls.",
+                "请添加 SIP 账户后再拨打。"
+            ))?;
+        let tx = self.shared.workers.lock().unwrap().get(&acc).cloned().ok_or(tr!(
+            "Conta desativada ou inexistente.",
+            "Account disabled or nonexistent.",
+            "账户已停用或不存在。"
+        ))?;
         let id = self.shared.next_call_id();
         // a chamada atual vai para espera
         self.shared.focus(&id);
@@ -676,7 +692,7 @@ impl Phone {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id.clone(), acc.clone());
         tx.send(Cmd::Dial { call: id.clone(), target: target.to_string() })
-            .map_err(|_| "conta parada".to_string())?;
+            .map_err(|_| tr!("conta parada", "account stopped", "账户已停止").to_string())?;
         Ok(id)
     }
 
@@ -711,7 +727,12 @@ impl Phone {
     /// Transferência cega para um número.
     pub fn transfer(&self, id: &str, target: &str) -> Result<(), String> {
         if target.trim().is_empty() {
-            return Err("Informe o número de destino.".into());
+            return Err(tr!(
+                "Informe o número de destino.",
+                "Enter the destination number.",
+                "请填写目标号码。"
+            )
+            .into());
         }
         self.shared.send(id, Cmd::Transfer { call: id.into(), target: target.trim().into() })
     }
@@ -720,11 +741,16 @@ impl Phone {
     pub fn attended(&self, id: &str, with: &str) -> Result<(), String> {
         let calls = self.shared.calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = (
-            calls.get(id).ok_or("chamada não encontrada")?,
-            calls.get(with).ok_or("chamada não encontrada")?,
+            calls.get(id).ok_or(tr!("chamada não encontrada", "call not found", "未找到通话"))?,
+            calls.get(with).ok_or(tr!("chamada não encontrada", "call not found", "未找到通话"))?,
         );
         if a.account != b.account {
-            return Err("As duas chamadas precisam ser da mesma conta para a transferência assistida.".into());
+            return Err(tr!(
+                "As duas chamadas precisam ser da mesma conta para a transferência assistida.",
+                "Both calls must be on the same account for an attended transfer.",
+                "协商转接要求两路通话属于同一账户。"
+            )
+            .into());
         }
         drop(calls);
         self.shared.send(id, Cmd::Attended { call: id.into(), with: with.into() })
@@ -733,7 +759,12 @@ impl Phone {
     /// Junta as chamadas numa conferência a 3 (mixada aqui no computador).
     pub fn conference(&self, ids: &[String]) -> Result<(), String> {
         if ids.len() < 2 {
-            return Err("Escolha ao menos duas chamadas atendidas.".into());
+            return Err(tr!(
+                "Escolha ao menos duas chamadas atendidas.",
+                "Choose at least two answered calls.",
+                "请至少选择两路已接通的通话。"
+            )
+            .into());
         }
         for id in ids {
             let ok = self
@@ -744,7 +775,12 @@ impl Phone {
                 .get(id)
                 .is_some_and(|c| c.state == CallState::Connected);
             if !ok {
-                return Err("Todas as chamadas da conferência precisam estar atendidas.".into());
+                return Err(tr!(
+                    "Todas as chamadas da conferência precisam estar atendidas.",
+                    "All conference calls must be answered.",
+                    "会议中的所有通话都必须已接通。"
+                )
+                .into());
             }
         }
         for id in ids {
@@ -781,8 +817,8 @@ impl Phone {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(account)
             .cloned()
-            .ok_or("conta não ativa")?;
-        tx.send(Cmd::Reregister).map_err(|_| "conta parada".to_string())
+            .ok_or(tr!("conta não ativa", "account not active", "账户未启用"))?;
+        tx.send(Cmd::Reregister).map_err(|_| tr!("conta parada", "account stopped", "账户已停止").to_string())
     }
 
     pub fn history(&self, limit: usize) -> Vec<HistoryEntry> {
@@ -810,7 +846,7 @@ impl Phone {
 
     pub fn save_contact(&self, mut c: Contact) -> Result<Contact, String> {
         if c.name.trim().is_empty() || c.number.trim().is_empty() {
-            return Err("Informe nome e número.".into());
+            return Err(tr!("Informe nome e número.", "Enter name and number.", "请填写姓名和号码。").into());
         }
         let mut v: Vec<Contact> = read_json(&self.shared.dir.join("contatos.json"));
         if c.id.is_empty() {

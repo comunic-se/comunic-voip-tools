@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Cable, EthernetPort, Monitor, RefreshCw, Shield, Wifi } from "lucide-react";
 import { core, bytes, errorText, type Adapter, type Finding } from "../../lib/core";
 import { FindingList, Pill, Section } from "../../components/ui";
+import { t } from "../../i18n";
 
 const icon = (k: Adapter["kind"]) =>
   k === "wifi" ? Wifi : k === "ethernet" ? EthernetPort : k === "vpn" ? Shield : k === "virtual" ? Monitor : Cable;
@@ -28,16 +29,16 @@ export function PlacasRede() {
   return (
     <Section
       id="t-placas"
-      title="Placas de rede"
-      subtitle="Adaptadores instalados, endereços e características."
+      title={t("Placas de rede")}
+      subtitle={t("Adaptadores instalados, endereços e características.")}
       actions={
         <>
           <label className="check">
             <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-            Mostrar virtuais e desconectadas{hidden > 0 && !all ? ` (${hidden})` : ""}
+            {t("Mostrar virtuais e desconectadas")}{hidden > 0 && !all ? ` (${hidden})` : ""}
           </label>
           <button type="button" className="btn" onClick={load} disabled={loading}>
-            <RefreshCw size={15} className={loading ? "spin" : undefined} aria-hidden /> Atualizar
+            <RefreshCw size={15} className={loading ? "spin" : undefined} aria-hidden />{" "}{t("Atualizar")}
           </button>
         </>
       }
@@ -49,16 +50,16 @@ export function PlacasRede() {
           const Icon = icon(a.kind);
           const rows: [string, string | null | undefined, boolean?][] = [
             ["MAC", a.mac, true],
-            ["Fabricante", a.vendor],
+            [t("Fabricante"), a.vendor],
             ["IPv4", a.ipv4.join(", "), true],
-            ["Gateway", a.gateway ? `${a.gateway}${a.gateway_mac ? ` · ${a.gateway_mac}` : ""}` : null, true],
+            [t("Gateway"), a.gateway ? `${a.gateway}${a.gateway_mac ? ` · ${a.gateway_mac}` : ""}` : null, true],
             ["DNS", a.dns.join(", "), true],
-            ["Velocidade", a.speed_mbps ? (a.speed_mbps >= 1000 ? `${a.speed_mbps / 1000} Gbps` : `${a.speed_mbps} Mbps`) : null],
+            [t("Velocidade"), a.speed_mbps ? (a.speed_mbps >= 1000 ? t("{v0} Gbps", { v0: a.speed_mbps / 1000 }) : `${a.speed_mbps} Mbps`) : null],
             ["MTU", a.mtu?.toString()],
-            ["Wi-Fi", a.wifi ? [a.wifi.ssid, a.wifi.signal_pct != null ? `sinal ${a.wifi.signal_pct}%` : null, a.wifi.channel ? `canal ${a.wifi.channel}` : null, a.wifi.rate].filter(Boolean).join(" · ") : null],
-            ["Tráfego", a.rx_bytes != null ? `↓ ${bytes(a.rx_bytes)} · ↑ ${bytes(a.tx_bytes)}` : null],
+            ["Wi-Fi", a.wifi ? [a.wifi.ssid, a.wifi.signal_pct != null ? t("sinal {pct}%", { pct: a.wifi.signal_pct }) : null, a.wifi.channel ? t("canal {channel}", { channel: a.wifi.channel }) : null, a.wifi.rate].filter(Boolean).join(" · ") : null],
+            [t("Tráfego"), a.rx_bytes != null ? `↓ ${bytes(a.rx_bytes)} · ↑ ${bytes(a.tx_bytes)}` : null],
             ["IPv6", a.ipv6.join(", "), true],
-            ["Descrição", a.description],
+            [t("Descrição"), a.description],
           ];
           return (
             <article key={a.id} className={`card${a.is_default ? " card--accent" : ""}`}>
@@ -69,8 +70,8 @@ export function PlacasRede() {
                   <span className="muted">{a.kind_label}</span>
                 </div>
                 <div className="card__badges">
-                  {a.is_default && <span className="badge badge--accent">Rota padrão</span>}
-                  <Pill level={a.up ? "ok" : "no_data"}>{a.up ? "Conectada" : "Desconectada"}</Pill>
+                  {a.is_default && <span className="badge badge--accent">{t("Rota padrão")}</span>}
+                  <Pill level={a.up ? "ok" : "no_data"}>{a.up ? t("Conectada") : t("Desconectada")}</Pill>
                 </div>
               </header>
               <dl className="kv">

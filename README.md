@@ -11,7 +11,7 @@ Ferramenta única de diagnóstico de rede e VoIP da [Comunic.se](https://comunic
 Em poucos minutos mostra **em qual camada está o problema** — PC/rede local, roteador/NAT, link/operadora
 ou servidor SIP — e gera o relatório para anexar no chamado.
 
-> **Status:** versão 1.1.0 — Início, Rede, Testes (com voz RTP e DSCP até o Servidor Comunic), VoIP (testes de SIP, NAT/sessão UDP com o servidor e discador completo), Monitor 24/7 com alertas e o módulo Yeastar. Veja as [novidades](CHANGELOG.md) e o [roadmap](docs/ROADMAP.md).
+> **Status:** versão 1.2.0, em português, inglês e chinês — Início, Rede, Testes (com voz RTP e DSCP até o Servidor Comunic), VoIP (testes de SIP, NAT/sessão UDP com o servidor e discador completo), Monitor 24/7 com alertas e o módulo Yeastar. Veja as [novidades](CHANGELOG.md) e o [roadmap](docs/ROADMAP.md).
 
 ---
 

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core", "crates/monitor", "crates/phone", "crates/probe", "crates/cli", "app/src-tauri"]
 
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["Pedro Lucena", "Poliana Santos", "Rafael Diniz", "Guilherme Zullo", "Comunic.se <suporte@comunic.se>"]

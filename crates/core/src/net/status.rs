@@ -1,6 +1,7 @@
 //! Status da Rede: IP interno e externo, gateway, roteador e link — as respostas rápidas.
 //! CGNAT, SIP ALG e acesso à internet têm módulos próprios (levam alguns segundos).
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::net::Ipv4Addr;
 use std::time::Duration;
@@ -52,7 +53,7 @@ pub fn local() -> LocalStatus {
                 s += &format!(" · {ssid}");
             }
             if let Some(sig) = w.signal_pct {
-                s += &format!(" · sinal {sig}%");
+                s += &trf!(" · sinal {sig}%", " · signal {sig}%", " · 信号 {sig}%");
             }
             s
         }
@@ -63,19 +64,47 @@ pub fn local() -> LocalStatus {
         },
     });
     let finding = match (internal_ip, gateway, gateway_ms) {
-        (None, _, _) => Finding::new(Level::Critical, "Sem rede", "Nenhuma placa com IP e rota padrão.")
-            .with_action("Conecte o cabo ou o Wi-Fi e confira o DHCP do roteador."),
+        (None, _, _) => Finding::new(
+            Level::Critical,
+            tr!("Sem rede", "No network", "无网络"),
+            tr!(
+                "Nenhuma placa com IP e rota padrão.",
+                "No adapter with an IP and a default route.",
+                "没有带 IP 和默认路由的网卡。"
+            ),
+        )
+        .with_action(tr!(
+            "Conecte o cabo ou o Wi-Fi e confira o DHCP do roteador.",
+            "Connect the cable or Wi-Fi and check the router's DHCP.",
+            "请连接网线或 Wi-Fi，并检查路由器的 DHCP。"
+        )),
         (Some(ip), _, _) if ip.is_link_local() => Finding::new(
             Level::Critical,
-            "Sem endereço do DHCP",
-            "IP 169.254.x.x: o roteador não entregou endereço.",
+            tr!("Sem endereço do DHCP", "No DHCP address", "未获得 DHCP 地址"),
+            tr!(
+                "IP 169.254.x.x: o roteador não entregou endereço.",
+                "IP 169.254.x.x: the router did not hand out an address.",
+                "IP 为 169.254.x.x：路由器未分配地址。"
+            ),
         ),
         (_, Some(_), None) => Finding::new(
             Level::Warning,
-            "Gateway não responde a ping",
-            "Pode ser só bloqueio de ICMP no roteador; confira o acesso à internet.",
+            tr!("Gateway não responde a ping", "Gateway doesn't answer ping", "网关不响应 ping"),
+            tr!(
+                "Pode ser só bloqueio de ICMP no roteador; confira o acesso à internet.",
+                "It may just be ICMP blocking on the router; check internet access.",
+                "可能只是路由器屏蔽了 ICMP；请检查互联网访问。"
+            ),
         ),
-        _ => Finding::new(Level::Ok, "Rede local ok", "Placa com IP e gateway respondendo."),
+        _ => Finding::new(
+            Level::Ok,
+            tr!("Rede local ok", "Local network ok", "局域网正常"),
+            tr!(
+                "Placa com IP e gateway respondendo.",
+                "Adapter with IP and gateway answering.",
+                "网卡已获得 IP，网关有响应。"
+            ),
+        ),
     };
     LocalStatus {
         adapter: a.as_ref().map(|a| a.name.clone()),

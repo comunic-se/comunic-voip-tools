@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { core, br, errorText, type AlgResult, type CgnatResult, type Finding, type InternetStatus, type Level, type LocalStatus } from "../../lib/core";
 import { FindingList, Section, Tile } from "../../components/ui";
+import { t } from "../../i18n";
 
 type Slot<T> = { loading: boolean; data?: T; error?: string };
 const idle = { loading: true };
@@ -30,45 +31,47 @@ export function StatusRede() {
 
   const busy = [local, pub, net, cg, alg].some((s) => s.loading);
   const l = local.data;
-  const vendor = l?.router_vendor && !l.router_vendor.startsWith("MAC aleatório") ? l.router_vendor : null;
+  // MAC aleatório (bit "localmente administrado"): o fabricante não diz nada sobre o roteador
+  const randomMac = !!l?.router_mac && (parseInt(l.router_mac.replace(/[^0-9a-f]/gi, "").slice(0, 2), 16) & 2) === 2;
+  const vendor = l?.router_vendor && !randomMac ? l.router_vendor : null;
   const n = net.data;
-  const netValue = !n ? undefined : !n.online ? "Sem acesso" : !n.dns_ok ? "Sem DNS" : !n.http_ok ? "Com bloqueio" : "Com acesso";
+  const netValue = !n ? undefined : !n.online ? t("Sem acesso") : !n.dns_ok ? t("Sem DNS") : !n.http_ok ? t("Com bloqueio") : t("Com acesso");
   const findings: Finding[] = [l?.finding, net.data?.finding, cg.data?.finding, alg.data?.finding].filter(
     (f): f is Finding => !!f && f.level !== "ok",
   );
-  const fail = (s: Slot<unknown>) => (s.error ? { value: "Erro", sub: s.error, level: "warning" as Level } : {});
+  const fail = (s: Slot<unknown>) => (s.error ? { value: t("Erro"), sub: s.error, level: "warning" as Level } : {});
 
   return (
     <Section
       id="t-status"
-      title="Status da Rede"
-      subtitle="Como este computador chega até a internet e o servidor SIP."
+      title={t("Status da Rede")}
+      subtitle={t("Como este computador chega até a internet e o servidor SIP.")}
       actions={
         <button type="button" className="btn" onClick={run} disabled={busy}>
-          <RefreshCw size={15} className={busy ? "spin" : undefined} aria-hidden /> Atualizar
+          <RefreshCw size={15} className={busy ? "spin" : undefined} aria-hidden />{" "}{t("Atualizar")}
         </button>
       }
     >
       <div className="tiles tiles--4">
-        <Tile label="IP interno" loading={local.loading} mono level={l?.internal_ip ? "ok" : "critical"}
-          value={l?.internal_ip ? `${l.internal_ip}${l.prefix != null ? `/${l.prefix}` : ""}` : "Sem IP"}
+        <Tile label={t("IP interno")} loading={local.loading} mono level={l?.internal_ip ? "ok" : "critical"}
+          value={l?.internal_ip ? `${l.internal_ip}${l.prefix != null ? `/${l.prefix}` : ""}` : t("Sem IP")}
           sub={l?.adapter ?? undefined} {...fail(local)} />
-        <Tile label="IP externo" loading={pub.loading} mono level={pub.data ? "ok" : "warning"}
-          value={pub.data ?? "Não descoberto"} sub={pub.data ? "Visto pela internet" : "STUN e HTTPS sem resposta"} {...fail(pub)} />
-        <Tile label="Gateway" loading={local.loading} mono level={l?.gateway ? (l.gateway_ms != null ? "ok" : "warning") : "critical"}
-          value={l?.gateway ?? "Sem gateway"} sub={l?.gateway_ms != null ? `responde em ${br(l.gateway_ms, 1)} ms` : l?.gateway ? "não responde a ping" : undefined} {...fail(local)} />
-        <Tile label="Roteador" loading={local.loading} level={vendor || l?.router_title ? "ok" : "no_data"}
-          value={l?.router_title ?? vendor ?? "Não identificado"}
+        <Tile label={t("IP externo")} loading={pub.loading} mono level={pub.data ? "ok" : "warning"}
+          value={pub.data ?? t("Não descoberto")} sub={pub.data ? t("Visto pela internet") : t("STUN e HTTPS sem resposta")} {...fail(pub)} />
+        <Tile label={t("Gateway")} loading={local.loading} mono level={l?.gateway ? (l.gateway_ms != null ? "ok" : "warning") : "critical"}
+          value={l?.gateway ?? t("Sem gateway")} sub={l?.gateway_ms != null ? t("responde em {gateway_ms} ms", { gateway_ms: br(l.gateway_ms, 1) }) : l?.gateway ? t("não responde a ping") : undefined} {...fail(local)} />
+        <Tile label={t("Roteador")} loading={local.loading} level={vendor || l?.router_title ? "ok" : "no_data"}
+          value={l?.router_title ?? vendor ?? t("Não identificado")}
           sub={[l?.router_title ? vendor : null, l?.router_mac].filter(Boolean).join(" · ") || undefined} {...fail(local)} />
-        <Tile label="Link" loading={local.loading} level={l?.link ? "ok" : "no_data"} value={l?.link ?? "—"}
+        <Tile label={t("Link")} loading={local.loading} level={l?.link ? "ok" : "no_data"} value={l?.link ?? "—"}
           sub={l?.dns.length ? `DNS ${l.dns.slice(0, 2).join(", ")}` : undefined} {...fail(local)} />
-        <Tile label="Internet" loading={net.loading} level={net.data?.finding.level}
+        <Tile label={t("Internet")} loading={net.loading} level={net.data?.finding.level}
           value={netValue}
-          sub={net.data?.dns_ms != null ? `DNS em ${br(net.data.dns_ms, 0)} ms` : net.data?.finding.title} {...fail(net)} />
+          sub={net.data?.dns_ms != null ? t("DNS em {dns_ms} ms", { dns_ms: br(net.data.dns_ms, 0) }) : net.data?.finding.title} {...fail(net)} />
         <Tile label="CGNAT" loading={cg.loading} level={cg.data?.finding.level} value={cg.data?.status}
           sub={cg.data?.finding.detail} {...fail(cg)} />
-        <Tile label="SIP ALG" loading={alg.loading} level={alg.data?.finding.level} value={alg.data?.status}
-          sub={alg.data ? `Testado com o ${alg.data.server}` : undefined} {...fail(alg)} />
+        <Tile label={t("SIP ALG")} loading={alg.loading} level={alg.data?.finding.level} value={alg.data?.status}
+          sub={alg.data ? t("Testado com o {server}", { server: t(alg.data.server) }) : undefined} {...fail(alg)} />
       </div>
       {!busy && <FindingList findings={findings} />}
     </Section>

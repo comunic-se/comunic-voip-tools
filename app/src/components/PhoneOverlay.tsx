@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Phone, PhoneCall, PhoneOff, X } from "lucide-react";
 import { errorText } from "../lib/core";
 import { dismissNotice, duration, notify, phone, usePhone, who } from "../lib/phone";
+import { t } from "../i18n";
 
 /** Abre o menu VoIP na aba Discador. */
 export function openDialer() {
@@ -23,22 +24,22 @@ export function PhoneOverlay({ onDialer }: { onDialer: boolean }) {
   return (
     <>
       {!onDialer && incoming.length > 0 && (
-        <div className="incoming" role="alertdialog" aria-label="Chamada recebida">
+        <div className="incoming" role="alertdialog" aria-label={t("Chamada recebida")}>
           {incoming.map((c) => (
             <div key={c.id} className="incoming__item">
               <span className="incoming__ring" aria-hidden>
                 <PhoneCall size={20} />
               </span>
               <div className="incoming__who">
-                <span className="muted small">Chamada para {c.account_label}</span>
+                <span className="muted small">{t("Chamada para {account_label}", { account_label: c.account_label })}</span>
                 <span className="display-23">{who(c)}</span>
                 {c.name && <span className="mono small muted">{c.number}</span>}
               </div>
               <button
                 type="button"
                 className="call-btn call-btn--go"
-                aria-label="Atender"
-                title="Atender"
+                aria-label={t("Atender")}
+                title={t("Atender")}
                 onClick={() =>
                   phone
                     .answer(c.id)
@@ -48,7 +49,7 @@ export function PhoneOverlay({ onDialer }: { onDialer: boolean }) {
               >
                 <Phone size={20} aria-hidden />
               </button>
-              <button type="button" className="call-btn call-btn--end" aria-label="Recusar" title="Recusar" onClick={() => phone.reject(c.id).catch((e) => notify("error", errorText(e)))}>
+              <button type="button" className="call-btn call-btn--end" aria-label={t("Recusar")} title={t("Recusar")} onClick={() => phone.reject(c.id).catch((e) => notify("error", errorText(e)))}>
                 <PhoneOff size={20} aria-hidden />
               </button>
             </div>
@@ -60,7 +61,7 @@ export function PhoneOverlay({ onDialer }: { onDialer: boolean }) {
           {st.notices.map((n) => (
             <div key={n.id} className={`toast toast--${n.level}`}>
               <span>{n.text}</span>
-              <button type="button" className="icon-btn" onClick={() => dismissNotice(n.id)} aria-label="Fechar aviso">
+              <button type="button" className="icon-btn" onClick={() => dismissNotice(n.id)} aria-label={t("Fechar aviso")}>
                 <X size={14} aria-hidden />
               </button>
             </div>
@@ -78,17 +79,17 @@ export function CallPill({ onDialer }: { onDialer: boolean }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!live.length) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
   }, [live.length]);
   if (!live.length || onDialer) return null;
   const c = live.find((x) => x.state === "connected" && !x.held) ?? live[0];
-  const t = c.connected ? duration((now - c.connected) / 1000) : "chamando";
+  const elapsed = c.connected ? duration((now - c.connected) / 1000) : t("chamando");
   return (
-    <button type="button" className="call-pill" onClick={openDialer} title="Abrir o discador">
+    <button type="button" className="call-pill" onClick={openDialer} title={t("Abrir o discador")}>
       <PhoneCall size={15} aria-hidden />
       <span>{who(c)}</span>
-      <span className="mono">{t}</span>
+      <span className="mono">{elapsed}</span>
       {live.length > 1 && <span className="badge badge--accent">+{live.length - 1}</span>}
     </button>
   );

@@ -1,6 +1,7 @@
 //! DNS: consulta direta a um servidor (A, AAAA, CNAME, SRV, NAPTR), registros SIP do domínio
 //! (NAPTR → SRV → A, como um telefone faz) e comparação de tempo entre servidores.
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
@@ -81,19 +82,23 @@ pub struct Answer {
 fn rcode_label(r: u8) -> &'static str {
     match r {
         0 => "OK",
-        1 => "Consulta inválida",
-        2 => "Falha no servidor",
-        3 => "Nome não existe",
-        4 => "Não implementado",
-        5 => "Recusado",
-        _ => "Erro",
+        1 => tr!("Consulta inválida", "Invalid query", "查询无效"),
+        2 => tr!("Falha no servidor", "Server failure", "服务器故障"),
+        3 => tr!("Nome não existe", "Name does not exist", "名称不存在"),
+        4 => tr!("Não implementado", "Not implemented", "未实现"),
+        5 => tr!("Recusado", "Refused", "已拒绝"),
+        _ => tr!("Erro", "Error", "错误"),
     }
 }
 
 fn encode_name(name: &str, out: &mut Vec<u8>) -> Result<(), String> {
     for label in name.trim().trim_end_matches('.').split('.') {
         if label.is_empty() || label.len() > 63 {
-            return Err(format!("Nome inválido: \"{name}\"."));
+            return Err(trf!(
+                "Nome inválido: \"{name}\".",
+                "Invalid name: \"{name}\".",
+                "名称无效：“{name}”。"
+            ));
         }
         out.push(label.len() as u8);
         out.extend_from_slice(label.as_bytes());
@@ -225,7 +230,7 @@ pub fn query(server: IpAddr, name: &str, t: RType, timeout: Duration) -> Result<
             }
         }
     }
-    Err("sem resposta".into())
+    Err(tr!("sem resposta", "no answer", "无响应").into())
 }
 
 /// Servidores DNS da placa principal (os que o computador usa de fato).
@@ -249,10 +254,10 @@ fn intercepted(server: IpAddr) -> bool {
 fn intercept_finding(server: IpAddr) -> Finding {
     Finding::new(
         Level::Critical,
-        "DNS interceptado",
-        format!("{server} responde \"não existe\" até para google.com: um firewall, proxy ou o provedor está bloqueando as consultas DNS."),
+        tr!("DNS interceptado", "DNS intercepted", "DNS 被拦截"),
+        trf!("{server} responde \"não existe\" até para google.com: um firewall, proxy ou o provedor está bloqueando as consultas DNS.", "{server} answers \"does not exist\" even for google.com: a firewall, proxy or the ISP is blocking DNS queries.", "{server} 连 google.com 都回答“不存在”：防火墙、代理或运营商正在拦截 DNS 查询。"),
     )
-    .with_action("Verifique filtro de DNS no firewall/roteador ou proxy; o domínio SIP não pôde ser avaliado.")
+    .with_action(tr!("Verifique filtro de DNS no firewall/roteador ou proxy; o domínio SIP não pôde ser avaliado.", "Check DNS filtering on the firewall/router or proxy; the SIP domain could not be evaluated.", "请检查防火墙/路由器或代理上的 DNS 过滤；无法评估 SIP 域名。"))
 }
 
 // ───────────────────────────────────────── registros SIP
@@ -299,7 +304,7 @@ fn a_records(server: IpAddr, name: &str) -> (Vec<Ipv4Addr>, Option<String>) {
 pub fn sip_lookup(domain: &str, server: Option<IpAddr>) -> Result<SipDns, String> {
     let domain = domain.trim().trim_end_matches('.').to_lowercase();
     if domain.is_empty() {
-        return Err("Informe o domínio.".into());
+        return Err(tr!("Informe o domínio.", "Enter the domain.", "请填写域名。").into());
     }
     let server = server.unwrap_or_else(default_server);
     let to = Duration::from_secs(3);
@@ -318,11 +323,11 @@ pub fn sip_lookup(domain: &str, server: Option<IpAddr>) -> Result<SipDns, String
         Err(_) => {
             return Ok(empty(vec![Finding::new(
                 Level::Critical,
-                format!("O servidor DNS {server} não respondeu"),
-                "Não dá para concluir nada sobre o domínio sem resposta do DNS.",
+                trf!("O servidor DNS {server} não respondeu", "DNS server {server} did not answer", "DNS 服务器 {server} 无响应"),
+                tr!("Não dá para concluir nada sobre o domínio sem resposta do DNS.", "Nothing can be concluded about the domain without an answer from DNS.", "没有 DNS 响应就无法对域名得出任何结论。"),
             )
             .with_action(
-                "Teste outro servidor no campo ao lado (ex.: 1.1.1.1) e confira se o firewall libera UDP 53.",
+                tr!("Teste outro servidor no campo ao lado (ex.: 1.1.1.1) e confira se o firewall libera UDP 53.", "Try another server in the field next to it (e.g. 1.1.1.1) and check that the firewall allows UDP 53.", "在旁边的字段中试试其他服务器（例如 1.1.1.1），并确认防火墙放行 UDP 53。"),
             )]))
         }
     };
@@ -332,10 +337,18 @@ pub fn sip_lookup(domain: &str, server: Option<IpAddr>) -> Result<SipDns, String
     if probe.rcode == 3 {
         return Ok(empty(vec![Finding::new(
             Level::Critical,
-            format!("{domain} não existe"),
-            format!("O servidor {server} respondeu que o nome não existe (NXDOMAIN)."),
+            trf!("{domain} não existe", "{domain} does not exist", "{domain} 不存在"),
+            trf!(
+                "O servidor {server} respondeu que o nome não existe (NXDOMAIN).",
+                "Server {server} answered that the name does not exist (NXDOMAIN).",
+                "服务器 {server} 回答该名称不存在（NXDOMAIN）。"
+            ),
         )
-        .with_action("Confira a grafia do domínio SIP configurado no telefone/PABX.")]));
+        .with_action(tr!(
+            "Confira a grafia do domínio SIP configurado no telefone/PABX.",
+            "Check the spelling of the SIP domain configured on the phone/PBX.",
+            "请检查电话/PBX 上配置的 SIP 域名拼写。"
+        ))]));
     }
     let a: Vec<Ipv4Addr> = probe
         .records
@@ -386,10 +399,18 @@ pub fn sip_lookup(domain: &str, server: Option<IpAddr>) -> Result<SipDns, String
         findings.push(
             Finding::new(
                 Level::Critical,
-                format!("{domain} não tem endereço"),
-                "O nome existe, mas não tem registro A nem SRV: o telefone não encontra o servidor.",
+                trf!("{domain} não tem endereço", "{domain} has no address", "{domain} 没有地址"),
+                tr!(
+                    "O nome existe, mas não tem registro A nem SRV: o telefone não encontra o servidor.",
+                    "The name exists but has no A or SRV record: the phone can't find the server.",
+                    "该名称存在，但没有 A 或 SRV 记录：电话找不到服务器。"
+                ),
             )
-            .with_action("Confira o nome digitado e a zona DNS do domínio."),
+            .with_action(tr!(
+                "Confira o nome digitado e a zona DNS do domínio.",
+                "Check the typed name and the domain's DNS zone.",
+                "请检查输入的名称和域名的 DNS 区域。"
+            )),
         );
     }
     for s in &srv {
@@ -398,10 +419,23 @@ pub fn sip_lookup(domain: &str, server: Option<IpAddr>) -> Result<SipDns, String
                 findings.push(
                     Finding::new(
                         Level::Critical,
-                        format!("SRV {} aponta para {t}, que não resolve", s.service),
-                        "Telefones que usam SRV não vão registrar.",
+                        trf!(
+                            "SRV {} aponta para {t}, que não resolve",
+                            "SRV {} points to {t}, which doesn't resolve",
+                            "SRV {} 指向 {t}，但无法解析",
+                            s.service
+                        ),
+                        tr!(
+                            "Telefones que usam SRV não vão registrar.",
+                            "Phones that use SRV won't register.",
+                            "使用 SRV 的电话将无法注册。"
+                        ),
                     )
-                    .with_action("Crie o registro A do alvo ou corrija o SRV."),
+                    .with_action(tr!(
+                        "Crie o registro A do alvo ou corrija o SRV.",
+                        "Create the target's A record or fix the SRV.",
+                        "为目标创建 A 记录或修正 SRV。"
+                    )),
                 );
             }
         }
@@ -409,15 +443,19 @@ pub fn sip_lookup(domain: &str, server: Option<IpAddr>) -> Result<SipDns, String
     if !has_srv && !a.is_empty() {
         findings.push(Finding::new(
             Level::Ok,
-            "Sem registros SRV (só A)",
-            "Os telefones vão direto ao IP na porta configurada (normalmente 5060). É o comum em PABX com IP fixo.",
+            tr!("Sem registros SRV (só A)", "No SRV records (A only)", "没有 SRV 记录（仅 A）"),
+            tr!("Os telefones vão direto ao IP na porta configurada (normalmente 5060). É o comum em PABX com IP fixo.", "Phones go straight to the IP on the configured port (usually 5060). This is common for PBXs with a fixed IP.", "电话直接连接 IP 的配置端口（通常为 5060）。这在固定 IP 的 PBX 中很常见。"),
         ));
     }
     if has_srv && findings.iter().all(|f| f.level == Level::Ok) {
         findings.push(Finding::new(
             Level::Ok,
-            "Registros SIP corretos",
-            "Os SRV existem e os alvos resolvem.",
+            tr!("Registros SIP corretos", "SIP records correct", "SIP 记录正确"),
+            tr!(
+                "Os SRV existem e os alvos resolvem.",
+                "The SRV records exist and the targets resolve.",
+                "SRV 记录存在且目标可以解析。"
+            ),
         ));
     }
     Ok(SipDns { domain, server, a, cname, naptr, srv, findings })
@@ -453,8 +491,10 @@ const PUBLIC: &[(&str, [u8; 4])] = &[
 pub fn compare(name: &str) -> DnsCompare {
     let name = name.trim().trim_end_matches('.').to_lowercase();
     let system = system_servers();
-    let mut list: Vec<(IpAddr, String, bool)> =
-        system.iter().map(|ip| (*ip, "DNS do computador".to_string(), true)).collect();
+    let mut list: Vec<(IpAddr, String, bool)> = system
+        .iter()
+        .map(|ip| (*ip, tr!("DNS do computador", "Computer's DNS", "本机 DNS").to_string(), true))
+        .collect();
     for (label, o) in PUBLIC {
         let ip = IpAddr::V4(Ipv4Addr::from(*o));
         if !list.iter().any(|(i, ..)| *i == ip) {
@@ -481,7 +521,9 @@ pub fn compare(name: &str) -> DnsCompare {
                         label: label.clone(),
                         system: *sys,
                         rtt_ms: times.get(times.len() / 2).copied(),
-                        status: last.as_ref().map_or("Sem resposta", |a| a.status),
+                        status: last
+                            .as_ref()
+                            .map_or(tr!("Sem resposta", "No answer", "无响应"), |a| a.status),
                         answer: last
                             .map(|a| {
                                 a.records
@@ -505,18 +547,45 @@ pub fn compare(name: &str) -> DnsCompare {
             None => findings.push(
                 Finding::new(
                     Level::Critical,
-                    format!("O DNS do computador ({}) não respondeu", s.server),
-                    "Nomes não resolvem: o telefone não acha o servidor SIP.",
+                    trf!(
+                        "O DNS do computador ({}) não respondeu",
+                        "The computer's DNS ({}) did not answer",
+                        "本机 DNS（{}）无响应",
+                        s.server
+                    ),
+                    tr!(
+                        "Nomes não resolvem: o telefone não acha o servidor SIP.",
+                        "Names don't resolve: the phone can't find the SIP server.",
+                        "名称无法解析：电话找不到 SIP 服务器。"
+                    ),
                 )
-                .with_action("Troque o DNS no roteador/DHCP por 1.1.1.1 ou 8.8.8.8."),
+                .with_action(tr!(
+                    "Troque o DNS no roteador/DHCP por 1.1.1.1 ou 8.8.8.8.",
+                    "Change the DNS on the router/DHCP to 1.1.1.1 or 8.8.8.8.",
+                    "在路由器/DHCP 中将 DNS 改为 1.1.1.1 或 8.8.8.8。"
+                )),
             ),
             Some(t) if t > 150.0 && best_public < t / 2.0 => findings.push(
                 Finding::new(
                     Level::Warning,
-                    format!("DNS do computador lento ({} ms)", br(t, 0)),
-                    format!("Um DNS público respondeu em {} ms.", br(best_public, 0)),
+                    trf!(
+                        "DNS do computador lento ({} ms)",
+                        "Slow computer DNS ({} ms)",
+                        "本机 DNS 较慢（{} ms）",
+                        br(t, 0)
+                    ),
+                    trf!(
+                        "Um DNS público respondeu em {} ms.",
+                        "A public DNS answered in {} ms.",
+                        "某公共 DNS 在 {} ms 内响应。",
+                        br(best_public, 0)
+                    ),
                 )
-                .with_action("Troque o DNS no roteador/DHCP pelo mais rápido da tabela."),
+                .with_action(tr!(
+                    "Troque o DNS no roteador/DHCP pelo mais rápido da tabela.",
+                    "Change the DNS on the router/DHCP to the fastest one in the table.",
+                    "在路由器/DHCP 中将 DNS 改为表中最快的一个。"
+                )),
             ),
             _ => {}
         }
@@ -533,26 +602,34 @@ pub fn compare(name: &str) -> DnsCompare {
         if differs {
             findings.push(Finding::new(
                 Level::Warning,
-                "Servidores respondem IPs diferentes",
-                "Pode ser normal (CDN/GeoDNS), mas também DNS desatualizado ou bloqueio no DNS do provedor.",
+                tr!("Servidores respondem IPs diferentes", "Servers answer different IPs", "服务器返回的 IP 不同"),
+                tr!("Pode ser normal (CDN/GeoDNS), mas também DNS desatualizado ou bloqueio no DNS do provedor.", "It may be normal (CDN/GeoDNS), but it may also be stale DNS or blocking in the ISP's DNS.", "这可能是正常的（CDN/GeoDNS），也可能是 DNS 过期或运营商 DNS 拦截。"),
             ));
         }
     }
-    if servers.iter().all(|s| s.status == "Nome não existe") {
+    if servers.iter().all(|s| s.status == tr!("Nome não existe", "Name does not exist", "名称不存在")) {
         match servers.first() {
             Some(s) if intercepted(s.server) => findings.push(intercept_finding(s.server)),
             _ => findings.push(Finding::new(
                 Level::Critical,
-                format!("{name} não existe"),
-                "Nenhum servidor conhece este nome.",
+                trf!("{name} não existe", "{name} does not exist", "{name} 不存在"),
+                tr!(
+                    "Nenhum servidor conhece este nome.",
+                    "No server knows this name.",
+                    "没有服务器知道这个名称。"
+                ),
             )),
         }
     }
     if findings.is_empty() {
         findings.push(Finding::new(
             Level::Ok,
-            "DNS respondendo bem",
-            "Todos os servidores responderam o mesmo endereço.",
+            tr!("DNS respondendo bem", "DNS answering well", "DNS 响应良好"),
+            tr!(
+                "Todos os servidores responderam o mesmo endereço.",
+                "All servers answered the same address.",
+                "所有服务器都返回了相同的地址。"
+            ),
         ));
     }
     DnsCompare { name, servers, findings }

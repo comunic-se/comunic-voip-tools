@@ -2,6 +2,7 @@
 //! repetidos (Via, Record-Route).
 
 use comunic_core::net::sip::{SipMessage, USER_AGENT};
+use comunic_core::tr;
 
 pub const ALLOW: &str = "INVITE, ACK, CANCEL, BYE, OPTIONS, INFO, NOTIFY, REFER, UPDATE, MESSAGE";
 pub const SUPPORTED: &str = "replaces, norefersub";
@@ -230,20 +231,32 @@ pub fn parse_refer_to(v: &str) -> (String, Option<String>) {
 /// Explica uma resposta de erro da chamada em português.
 pub fn call_failure(code: u16) -> &'static str {
     match code {
-        400 => "requisição inválida",
-        401 | 407 => "autenticação recusada (senha do ramal)",
-        403 => "chamada proibida pelo PABX (permissão de rota ou ramal)",
-        404 => "número não encontrado",
-        408 => "sem resposta (tempo esgotado)",
-        410 => "número não existe mais",
-        480 => "indisponível no momento",
-        484 => "número incompleto",
+        400 => tr!("requisição inválida", "invalid request", "请求无效"),
+        401 | 407 => tr!(
+            "autenticação recusada (senha do ramal)",
+            "authentication refused (extension password)",
+            "认证被拒绝（分机密码）"
+        ),
+        403 => tr!(
+            "chamada proibida pelo PABX (permissão de rota ou ramal)",
+            "call forbidden by the PBX (route or extension permission)",
+            "PBX 禁止该呼叫（路由或分机权限）"
+        ),
+        404 => tr!("número não encontrado", "number not found", "号码不存在"),
+        408 => tr!("sem resposta (tempo esgotado)", "no answer (timed out)", "无响应（超时）"),
+        410 => tr!("número não existe mais", "number no longer exists", "号码已不存在"),
+        480 => tr!("indisponível no momento", "unavailable right now", "当前不可用"),
+        484 => tr!("número incompleto", "incomplete number", "号码不完整"),
         486 | 600 => "ocupado",
-        487 => "chamada cancelada",
-        488 | 606 => "codec ou mídia incompatível (confira G.711/G.722 e SRTP)",
-        500 => "erro interno do PABX",
-        502 | 503 => "PABX ou tronco indisponível",
-        504 => "tempo esgotado no PABX",
+        487 => tr!("chamada cancelada", "call cancelled", "呼叫已取消"),
+        488 | 606 => tr!(
+            "codec ou mídia incompatível (confira G.711/G.722 e SRTP)",
+            "incompatible codec or media (check G.711/G.722 and SRTP)",
+            "编解码器或媒体不兼容（请检查 G.711/G.722 和 SRTP）"
+        ),
+        500 => tr!("erro interno do PABX", "PBX internal error", "PBX 内部错误"),
+        502 | 503 => tr!("PABX ou tronco indisponível", "PBX or trunk unavailable", "PBX 或中继不可用"),
+        504 => tr!("tempo esgotado no PABX", "timeout on the PBX", "PBX 超时"),
         603 => "recusada",
         _ => "falhou",
     }

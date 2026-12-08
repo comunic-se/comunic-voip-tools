@@ -1,6 +1,7 @@
 //! Teste de registro: faz o REGISTER como um telefone, explica a resposta em português e mostra a
 //! troca de mensagens. Por padrão cancela o registro no fim, para não "roubar" chamadas do ramal.
 
+use crate::{tr, trf};
 use serde::Serialize;
 use std::time::{Duration, Instant};
 
@@ -79,12 +80,18 @@ impl Ctx<'_> {
             }
             if Instant::now() >= end || !self.conn.alive() {
                 if sends > 1 {
-                    self.note(format!("{} envios sem resposta final", sends));
+                    self.note(trf!(
+                        "{} envios sem resposta final",
+                        "{} sends without a final answer",
+                        "发送 {} 次均无最终响应",
+                        sends
+                    ));
                 }
                 return Err(if self.conn.alive() {
                     "timeout".into()
                 } else {
-                    "o servidor fechou a conexão".into()
+                    tr!("o servidor fechou a conexão", "the server closed the connection", "服务器关闭了连接")
+                        .into()
                 });
             }
             wait = (wait * 2).min(Duration::from_secs(4));
@@ -118,36 +125,36 @@ fn failed(transport: Transport, ladder: Vec<LadderLine>, f: Finding) -> Register
 fn explain(code: u16, reason: &str, wrong_password: bool) -> Finding {
     let (title, detail, action) = match code {
         401 | 407 if wrong_password => (
-            "Senha recusada",
-            "O PABX pediu autenticação de novo depois da resposta: usuário de autenticação ou senha incorretos.".to_string(),
-            "Confira a senha do ramal (no Yeastar: Ramais → editar → Senha de registro) e o usuário de autenticação.",
+            tr!("Senha recusada", "Password refused", "密码被拒绝"),
+            tr!("O PABX pediu autenticação de novo depois da resposta: usuário de autenticação ou senha incorretos.", "The PBX asked for authentication again after the response: wrong authentication user or password.", "回复认证后 PBX 再次要求认证：认证用户名或密码错误。").to_string(),
+            tr!("Confira a senha do ramal (no Yeastar: Ramais → editar → Senha de registro) e o usuário de autenticação.", "Check the extension password (on Yeastar: Extensions → edit → Registration password) and the authentication user.", "请检查分机密码（Yeastar：分机 → 编辑 → 注册密码）和认证用户名。"),
         ),
         401 | 407 => (
-            "Autenticação não concluída",
-            format!("O PABX respondeu {code} {reason} e não foi possível autenticar."),
-            "Confira usuário de autenticação e senha.",
+            tr!("Autenticação não concluída", "Authentication not completed", "认证未完成"),
+            trf!("O PABX respondeu {code} {reason} e não foi possível autenticar.", "The PBX answered {code} {reason} and authentication was not possible.", "PBX 回复 {code} {reason}，无法完成认证。"),
+            tr!("Confira usuário de autenticação e senha.", "Check the authentication user and password.", "请检查认证用户名和密码。"),
         ),
         403 => (
-            "Registro proibido (403)",
-            "O PABX recusou: senha errada em alguns PABX, ramal desativado, IP de origem não permitido ou User-Agent bloqueado.".to_string(),
-            "No Yeastar: verifique restrição de IP do ramal, \"Permitir registro remoto\" e a lista de bloqueio (Auto IP Block).",
+            tr!("Registro proibido (403)", "Registration forbidden (403)", "注册被禁止（403）"),
+            tr!("O PABX recusou: senha errada em alguns PABX, ramal desativado, IP de origem não permitido ou User-Agent bloqueado.", "The PBX refused: wrong password on some PBXs, extension disabled, source IP not allowed or User-Agent blocked.", "PBX 拒绝：在部分 PBX 上表示密码错误、分机已停用、来源 IP 不被允许或 User-Agent 被屏蔽。").to_string(),
+            tr!("No Yeastar: verifique restrição de IP do ramal, \"Permitir registro remoto\" e a lista de bloqueio (Auto IP Block).", "On Yeastar: check the extension's IP restriction, \"Allow remote registration\" and the block list (Auto IP Block).", "Yeastar：请检查分机的 IP 限制、“允许远程注册”以及阻止列表（Auto IP Block）。"),
         ),
         404 => (
-            "Ramal não encontrado (404)",
-            "O usuário não existe neste domínio/PABX.".to_string(),
-            "Confira o número do ramal e o domínio SIP (em PABX multi-tenant o domínio é obrigatório).",
+            tr!("Ramal não encontrado (404)", "Extension not found (404)", "未找到分机（404）"),
+            tr!("O usuário não existe neste domínio/PABX.", "The user does not exist in this domain/PBX.", "该用户在此域/PBX 中不存在。").to_string(),
+            tr!("Confira o número do ramal e o domínio SIP (em PABX multi-tenant o domínio é obrigatório).", "Check the extension number and the SIP domain (on multi-tenant PBXs the domain is required).", "请检查分机号和 SIP 域（多租户 PBX 必须填写域）。"),
         ),
         408 | 480 | 503 | 504 => (
-            "PABX indisponível",
-            format!("O servidor respondeu {code} {reason}: sobrecarregado, em manutenção ou sem rota para o domínio."),
-            "Tente de novo em instantes e verifique o status do PABX.",
+            tr!("PABX indisponível", "PBX unavailable", "PBX 不可用"),
+            trf!("O servidor respondeu {code} {reason}: sobrecarregado, em manutenção ou sem rota para o domínio.", "The server answered {code} {reason}: overloaded, under maintenance or no route to the domain.", "服务器回复 {code} {reason}：过载、维护中或没有到该域的路由。"),
+            tr!("Tente de novo em instantes e verifique o status do PABX.", "Try again in a moment and check the PBX status.", "请稍后重试并检查 PBX 状态。"),
         ),
         420 | 421 | 488 | 606 => (
-            "Requisição não aceita",
-            format!("O PABX respondeu {code} {reason}: extensão ou recurso SIP não suportado."),
-            "Verifique a versão do PABX e o transporte escolhido.",
+            tr!("Requisição não aceita", "Request not accepted", "请求未被接受"),
+            trf!("O PABX respondeu {code} {reason}: extensão ou recurso SIP não suportado.", "The PBX answered {code} {reason}: SIP extension or feature not supported.", "PBX 回复 {code} {reason}：不支持的 SIP 扩展或功能。"),
+            tr!("Verifique a versão do PABX e o transporte escolhido.", "Check the PBX version and the chosen transport.", "请检查 PBX 版本和所选的传输协议。"),
         ),
-        _ => ("Registro recusado", format!("O PABX respondeu {code} {reason}."), "Veja a troca de mensagens abaixo."),
+        _ => (tr!("Registro recusado", "Registration refused", "注册被拒绝"), trf!("O PABX respondeu {code} {reason}.", "The PBX answered {code} {reason}.", "PBX 回复 {code} {reason}。"), tr!("Veja a troca de mensagens abaixo.", "See the message exchange below.", "请查看下方的消息交互。")),
     };
     Finding::new(Level::Critical, title, detail).with_action(action)
 }
@@ -160,12 +167,30 @@ pub fn test(acc: &Account, expires: u32, unregister: bool) -> RegisterResult {
         return failed(
             tr,
             ladder,
-            Finding::new(Level::Warning, "Informe o ramal", "O usuário (ramal) é obrigatório."),
+            Finding::new(
+                Level::Warning,
+                tr!("Informe o ramal", "Enter the extension", "请填写分机"),
+                tr!(
+                    "O usuário (ramal) é obrigatório.",
+                    "The user (extension) is required.",
+                    "用户（分机）为必填项。"
+                ),
+            ),
         );
     }
     let target = match resolve(&acc.server, tr) {
         Ok(t) => t,
-        Err(e) => return failed(tr, ladder, Finding::new(Level::Critical, "Servidor não encontrado", e)),
+        Err(e) => {
+            return failed(
+                tr,
+                ladder,
+                Finding::new(
+                    Level::Critical,
+                    tr!("Servidor não encontrado", "Server not found", "未找到服务器"),
+                    e,
+                ),
+            )
+        }
     };
     let t0 = Instant::now();
     let mut conn = match Conn::open(&target, tr, Duration::from_secs(5)) {
@@ -174,11 +199,11 @@ pub fn test(acc: &Account, expires: u32, unregister: bool) -> RegisterResult {
             let mut r = failed(
                 tr,
                 ladder,
-                Finding::new(Level::Critical, format!("Sem conexão {}", tr.name()), format!("{}:{} — {e}.", target.ip, target.port))
+                Finding::new(Level::Critical, trf!("Sem conexão {}", "No {} connection", "无 {} 连接", tr.name()), format!("{}:{} — {e}.", target.ip, target.port))
                     .with_action(if tr == Transport::Udp {
-                        "Confira endereço e porta."
+                        tr!("Confira endereço e porta.", "Check the address and port.", "请检查地址和端口。")
                     } else {
-                        "Confira se o PABX aceita este transporte nesta porta (Yeastar: Configurações SIP → Transporte) e o firewall."
+                        tr!("Confira se o PABX aceita este transporte nesta porta (Yeastar: Configurações SIP → Transporte) e o firewall.", "Check whether the PBX accepts this transport on this port (Yeastar: SIP Settings → Transport) and the firewall.", "请检查 PBX 是否在此端口接受该传输协议（Yeastar：SIP 设置 → 传输）以及防火墙。")
                     }),
             );
             r.target = Some(format!("{}:{}", target.ip, target.port));
@@ -256,7 +281,11 @@ pub fn test(acc: &Account, expires: u32, unregister: bool) -> RegisterResult {
             }
             423 => {
                 let min = resp.get("min-expires").and_then(|v| v.trim().parse().ok()).unwrap_or(exp * 2);
-                cx.note(format!("PABX exige validade mínima de {min} s"));
+                cx.note(trf!(
+                    "PABX exige validade mínima de {min} s",
+                    "PBX requires a minimum expiry of {min} s",
+                    "PBX 要求最短有效期为 {min} 秒"
+                ));
                 exp = min;
                 cseq += 1;
             }
@@ -293,14 +322,14 @@ pub fn test(acc: &Account, expires: u32, unregister: bool) -> RegisterResult {
             r.findings.push(
                 Finding::new(
                     Level::Critical,
-                    "PABX não respondeu",
+                    tr!("PABX não respondeu", "PBX did not answer", "PBX 无响应"),
                     if e == "timeout" {
-                        format!("Nenhuma resposta de {}:{} por {} em 8 s.", target.ip, target.port, tr.name())
+                        trf!("Nenhuma resposta de {}:{} por {} em 8 s.", "No answer from {}:{} over {} in 8 s.", "{}:{} 在 8 秒内无 {} 响应。", target.ip, target.port, tr.name())
                     } else {
                         format!("{}:{} — {e}.", target.ip, target.port)
                     },
                 )
-                .with_action("Confira endereço/porta, o firewall e se este IP não foi bloqueado pelo PABX (Yeastar: Segurança → IPs bloqueados)."),
+                .with_action(tr!("Confira endereço/porta, o firewall e se este IP não foi bloqueado pelo PABX (Yeastar: Segurança → IPs bloqueados).", "Check the address/port, the firewall and whether this IP was blocked by the PBX (Yeastar: Security → Blocked IPs).", "请检查地址/端口、防火墙，以及此 IP 是否被 PBX 封锁（Yeastar：安全 → 已封锁 IP）。")),
             );
         }
         Some(m) => {
@@ -325,12 +354,16 @@ pub fn test(acc: &Account, expires: u32, unregister: bool) -> RegisterResult {
                     .or_else(|| m.get("expires").and_then(|v| v.trim().parse().ok()));
                 r.findings.push(Finding::new(
                     Level::Ok,
-                    "Ramal registrado",
-                    format!(
+                    tr!("Ramal registrado", "Extension registered", "分机已注册"),
+                    trf!(
                         "{user}@{domain} registrado em {} por {}{}.",
+                        "{user}@{domain} registered on {} over {}{}.",
+                        "{user}@{domain} 已通过 {1} 注册到 {0}{2}。",
                         crate::net::br(total_ms.unwrap_or(0.0), 0) + " ms",
                         tr.name(),
-                        r.expires.map(|e| format!(", validade de {e} s")).unwrap_or_default()
+                        r.expires
+                            .map(|e| trf!(", validade de {e} s", ", expiry {e} s", "，有效期 {e} 秒"))
+                            .unwrap_or_default()
                     ),
                 ));
             } else {
@@ -345,10 +378,10 @@ pub fn test(acc: &Account, expires: u32, unregister: bool) -> RegisterResult {
             r.findings.push(
                 Finding::new(
                     Level::Warning,
-                    "Certificado TLS não confiável",
-                    format!("A conexão funcionou, mas o certificado não foi validado: {}.", t.error.clone().unwrap_or_default()),
+                    tr!("Certificado TLS não confiável", "Untrusted TLS certificate", "TLS 证书不受信任"),
+                    trf!("A conexão funcionou, mas o certificado não foi validado: {}.", "The connection worked, but the certificate was not validated: {}.", "连接成功，但证书未通过验证：{}。", t.error.clone().unwrap_or_default()),
                 )
-                .with_action("Telefones e o Linkus podem recusar a conexão: instale um certificado válido para o nome do PABX."),
+                .with_action(tr!("Telefones e o Linkus podem recusar a conexão: instale um certificado válido para o nome do PABX.", "Phones and Linkus may refuse the connection: install a valid certificate for the PBX name.", "电话和 Linkus 可能会拒绝连接：请为 PBX 名称安装有效证书。")),
             );
         }
     }
@@ -356,15 +389,15 @@ pub fn test(acc: &Account, expires: u32, unregister: bool) -> RegisterResult {
         r.findings.push(
             Finding::new(
                 Level::Ok,
-                "Ramal atrás de NAT",
-                format!(
-                    "O PABX vê este computador como {} (IP local {}).",
+                tr!("Ramal atrás de NAT", "Extension behind NAT", "分机位于 NAT 之后"),
+                trf!(
+                    "O PABX vê este computador como {} (IP local {}).", "The PBX sees this computer as {} (local IP {}).", "PBX 看到此电脑为 {}（本地 IP {}）。",
                     r.public.clone().unwrap_or_default(),
                     local
                 ),
             )
             .with_action(
-                "No PABX, deixe NAT/rport ativo para o ramal e use keep-alive de 15–30 s nos telefones.",
+                tr!("No PABX, deixe NAT/rport ativo para o ramal e use keep-alive de 15–30 s nos telefones.", "On the PBX, keep NAT/rport enabled for the extension and use a 15–30 s keep-alive on the phones.", "在 PBX 上为该分机启用 NAT/rport，并在电话上使用 15–30 秒的保活。"),
             ),
         );
     }
@@ -372,15 +405,23 @@ pub fn test(acc: &Account, expires: u32, unregister: bool) -> RegisterResult {
         if r.ok && e < 60 {
             r.findings.push(Finding::new(
                 Level::Ok,
-                "Validade curta",
-                format!("O PABX concedeu só {e} s: os telefones vão renovar o registro com frequência."),
+                tr!("Validade curta", "Short expiry", "有效期过短"),
+                trf!(
+                    "O PABX concedeu só {e} s: os telefones vão renovar o registro com frequência.",
+                    "The PBX granted only {e} s: the phones will renew the registration frequently.",
+                    "PBX 只批准了 {e} 秒：电话会频繁续订注册。"
+                ),
             ));
         }
     }
 
     // Cancela o registro (Expires: 0)
     if r.ok && unregister {
-        cx.note("Cancelando o registro (Expires: 0)");
+        cx.note(tr!(
+            "Cancelando o registro (Expires: 0)",
+            "Unregistering (Expires: 0)",
+            "正在注销（Expires: 0）"
+        ));
         cseq += 1;
         let mut req = base_request("REGISTER", &uri, cx.conn, &from, &aor, &cid, cseq)
             .h("Contact", format!("{contact};expires=0"))

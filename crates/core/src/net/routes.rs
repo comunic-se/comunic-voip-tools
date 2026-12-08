@@ -1,5 +1,6 @@
 //! Tabela de rotas e "por onde sai" o tráfego para um destino (placa, IP local e gateway).
 
+use crate::trf;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
@@ -151,7 +152,14 @@ pub struct PathInfo {
 
 /// Por onde o sistema manda o tráfego para `target` (maior prefixo que casa, menor métrica).
 pub fn route_to(target: &str) -> Result<PathInfo, String> {
-    let ip = resolve_v4(target).ok_or_else(|| format!("Não foi possível resolver \"{}\".", target.trim()))?;
+    let ip = resolve_v4(target).ok_or_else(|| {
+        trf!(
+            "Não foi possível resolver \"{}\".",
+            "Could not resolve \"{}\".",
+            "无法解析“{}”。",
+            target.trim()
+        )
+    })?;
     let n = u32::from(ip);
     let best = table()
         .into_iter()

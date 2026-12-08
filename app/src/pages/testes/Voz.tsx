@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Play, Square } from "lucide-react";
 import { core, servidor, br, errorText, newJob, type EchoDirection, type EchoResult, type Level, type Metric } from "../../lib/core";
+import { t } from "../../i18n";
 import { FindingList, Progress, Section, Tile } from "../../components/ui";
 import { SaveHistory } from "../../components/SaveHistory";
 
@@ -18,8 +19,8 @@ function DirectionTile({ label, d }: { label: string; d: EchoDirection | null })
     <Tile
       label={label}
       level={d.quality.finding.level === "ok" ? lossLevel(d.loss_pct) : d.quality.finding.level}
-      value={`MOS ${br(d.quality.mos, 1)}`}
-      sub={`perda ${br(d.loss_pct, 1)}% · jitter ${br(d.jitter_ms, 1)} ms`}
+      value={t("MOS {mos}", { mos: br(d.quality.mos, 1) })}
+      sub={t("perda {loss}% · jitter {jitter} ms", { loss: br(d.loss_pct, 1), jitter: br(d.jitter_ms, 1) })}
     />
   );
 }
@@ -52,26 +53,26 @@ export function Voz() {
   const metrics = (): Metric[] =>
     res
       ? [
-          { key: "mos_up", label: "MOS envio", value: res.up?.quality.mos ?? null, unit: "", better: "higher" },
-          { key: "mos_down", label: "MOS recebimento", value: res.down?.quality.mos ?? null, unit: "", better: "higher" },
-          { key: "loss_up", label: "Perda envio", value: res.up?.loss_pct ?? null, unit: "%", better: "lower" },
-          { key: "loss_down", label: "Perda recebimento", value: res.down?.loss_pct ?? null, unit: "%", better: "lower" },
-          { key: "jitter_up", label: "Jitter envio", value: res.up?.jitter_ms ?? null, unit: "ms", better: "lower" },
-          { key: "jitter_down", label: "Jitter recebimento", value: res.down?.jitter_ms ?? null, unit: "ms", better: "lower" },
-          { key: "rtt", label: "Ida e volta", value: res.rtt_avg_ms, unit: "ms", better: "lower" },
+          { key: "mos_up", label: t("MOS envio"), value: res.up?.quality.mos ?? null, unit: "", better: "higher" },
+          { key: "mos_down", label: t("MOS recebimento"), value: res.down?.quality.mos ?? null, unit: "", better: "higher" },
+          { key: "loss_up", label: t("Perda envio"), value: res.up?.loss_pct ?? null, unit: "%", better: "lower" },
+          { key: "loss_down", label: t("Perda recebimento"), value: res.down?.loss_pct ?? null, unit: "%", better: "lower" },
+          { key: "jitter_up", label: t("Jitter envio"), value: res.up?.jitter_ms ?? null, unit: "ms", better: "lower" },
+          { key: "jitter_down", label: t("Jitter recebimento"), value: res.down?.jitter_ms ?? null, unit: "ms", better: "lower" },
+          { key: "rtt", label: t("Ida e volta"), value: res.rtt_avg_ms, unit: "ms", better: "lower" },
           ...(res.dscp_sent != null && res.dscp_at_server != null
-            ? [{ key: "dscp", label: "DSCP EF", value: res.dscp_at_server === 46 ? 1 : 0, unit: "", better: "higher" } as Metric]
+            ? [{ key: "dscp", label: t("DSCP EF"), value: res.dscp_at_server === 46 ? 1 : 0, unit: "", better: "higher" } as Metric]
             : []),
         ]
       : [];
 
   const dscp = (): { value: string; level: Level; sub?: string } => {
     if (!res) return { value: "—", level: "no_data" };
-    if (res.dscp_sent == null) return { value: "Não testado", level: "no_data", sub: "o sistema não marca sem política de QoS" };
+    if (res.dscp_sent == null) return { value: t("Não testado"), level: "no_data", sub: t("o sistema não marca sem política de QoS") };
     if (res.dscp_at_server == null) return { value: "—", level: "no_data" };
     return res.dscp_at_server === 46
-      ? { value: "EF preservado", level: "ok", sub: "saiu e chegou com 46" }
-      : { value: `Chegou ${res.dscp_at_server}`, level: "warning", sub: "saiu com 46 (EF)" };
+      ? { value: t("EF preservado"), level: "ok", sub: t("saiu e chegou com 46") }
+      : { value: t("Chegou {dscp}", { dscp: res.dscp_at_server }), level: "warning", sub: t("saiu com 46 (EF)") };
   };
   const d = dscp();
 
@@ -79,11 +80,11 @@ export function Voz() {
     <div className="page">
       <Section
         id="t-voz"
-        title="Voz com o Servidor Comunic"
-        subtitle="Simula uma chamada G.711 (50 pacotes por segundo) até o Servidor Comunic e de volta. Separa a qualidade do envio (computador → internet) da do recebimento, e confere se a marcação de voz (DSCP EF) sobrevive ao caminho."
+        title={t("Voz com o Servidor Comunic")}
+        subtitle={t("Simula uma chamada G.711 (50 pacotes por segundo) até o Servidor Comunic e de volta. Separa a qualidade do envio (computador → internet) da do recebimento, e confere se a marcação de voz (DSCP EF) sobrevive ao caminho.")}
         actions={
           <>
-            <div className="segmented" role="radiogroup" aria-label="Duração">
+            <div className="segmented" role="radiogroup" aria-label={t("Duração")}>
               {durations.map((o) => (
                 <button key={o.s} type="button" role="radio" aria-checked={secs === o.s} disabled={running} className="segmented__opt" onClick={() => setSecs(o.s)}>
                   {o.label}
@@ -92,42 +93,42 @@ export function Voz() {
             </div>
             {running ? (
               <button type="button" className="btn" onClick={() => core.cancelJob(job)}>
-                <Square size={14} aria-hidden /> Parar
+                <Square size={14} aria-hidden />{" "}{t("Parar")}
               </button>
             ) : (
               <button type="button" className="btn btn--primary" onClick={start}>
-                <Play size={15} aria-hidden /> {res ? "Testar de novo" : "Iniciar"}
+                <Play size={15} aria-hidden /> {res ? t("Testar de novo") : t("Iniciar")}
               </button>
             )}
           </>
         }
       >
         {!running && !res && !err && (
-          <p className="muted">Usa as portas UDP 7000 e 16384 do Servidor Comunic. Leva o tempo escolhido e mais 2 segundos.</p>
+          <p className="muted">{t("Usa as portas UDP 7000 e 16384 do Servidor Comunic. Leva o tempo escolhido e mais 2 segundos.")}</p>
         )}
-        {running && <Progress value={sent / total} label={sent ? `Enviando voz… ${Math.floor(sent / 50)} de ${secs} s` : "Conectando ao Servidor Comunic…"} />}
+        {running && <Progress value={sent / total} label={sent ? t("Enviando voz… {done} de {secs} s", { done: Math.floor(sent / 50), secs }) : t("Conectando ao Servidor Comunic…")} />}
         {err && <p className="error">{err}</p>}
         {res && (
           <>
             <div className="tiles tiles--4">
-              <DirectionTile label="Envio" d={res.up} />
-              <DirectionTile label="Recebimento" d={res.down} />
+              <DirectionTile label={t("Envio")} d={res.up} />
+              <DirectionTile label={t("Recebimento")} d={res.down} />
               <Tile
-                label="Ida e volta"
+                label={t("Ida e volta")}
                 level={res.rtt_avg_ms == null ? "no_data" : res.rtt_avg_ms >= 300 ? "warning" : "ok"}
                 value={res.rtt_avg_ms == null ? "—" : `${br(res.rtt_avg_ms, 0)} ms`}
-                sub={res.rtt_max_ms == null ? undefined : `máx. ${br(res.rtt_max_ms, 0)} ms`}
+                sub={res.rtt_max_ms == null ? undefined : t("máx. {ms} ms", { ms: br(res.rtt_max_ms, 0) })}
               />
               <Tile label="DSCP" level={d.level} value={d.value} sub={d.sub} />
             </div>
             <p className="muted small">
-              {res.sent} pacotes enviados · {res.server_received} chegaram ao servidor · {res.echoed} voltaram
-              {res.reordered_up ? ` · ${res.reordered_up} fora de ordem` : ""}
-              {res.public ? ` · visto pelo servidor como ${res.public}` : ""}
+              {t("{sent} pacotes enviados · {received} chegaram ao servidor · {echoed} voltaram", { sent: res.sent, received: res.server_received, echoed: res.echoed })}
+              {res.reordered_up ? t(" · {n} fora de ordem", { n: res.reordered_up }) : ""}
+              {res.public ? t(" · visto pelo servidor como {addr}", { addr: res.public }) : ""}
             </p>
             <FindingList findings={res.findings} />
             <div className="toolbar">
-              <SaveHistory kind="rtp" title="Voz (RTP) · Servidor Comunic" metrics={metrics} data={() => res} />
+              <SaveHistory kind="rtp" title={t("Voz (RTP) · Servidor Comunic")} metrics={metrics} data={() => res} />
             </div>
           </>
         )}

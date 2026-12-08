@@ -1,6 +1,7 @@
 //! O agendador: roda cada verificação no seu intervalo, guarda o histórico, decide quando um item
 //! caiu/normalizou (com N verificações seguidas, para não alertar por um pacote perdido) e avisa.
 
+use comunic_core::{tr, trf};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -65,9 +66,9 @@ pub struct Transition {
 fn ago(secs: i64) -> String {
     match secs {
         s if s < 90 => format!("{s} s"),
-        s if s < 5400 => format!("{} min", s / 60),
-        s if s < 172_800 => format!("{} h {} min", s / 3600, (s % 3600) / 60),
-        s => format!("{} dias", s / 86_400),
+        s if s < 5400 => trf!("{} min", "{} min", "{} 分钟", s / 60),
+        s if s < 172_800 => trf!("{} h {} min", "{} h {} min", "{} 小时 {} 分钟", s / 3600, (s % 3600) / 60),
+        s => trf!("{} dias", "{} days", "{} 天", s / 86_400),
     }
 }
 
@@ -108,29 +109,42 @@ fn observe(st: &mut State, name: &str, o: &Outcome, alerts: &Alerts, ts: i64) ->
     }
     let reason = if o.reason.is_empty() { o.detail.clone() } else { o.reason.clone() };
     Some(match cand {
-        Level::Critical if !o.ok => {
-            Transition { level: cand, kind: "down", title: format!("{name} caiu"), detail: reason }
-        }
-        Level::Critical => {
-            Transition { level: cand, kind: "degraded", title: format!("{name} crítico"), detail: reason }
-        }
+        Level::Critical if !o.ok => Transition {
+            level: cand,
+            kind: "down",
+            title: trf!("{name} caiu", "{name} is down", "{name} 已中断"),
+            detail: reason,
+        },
+        Level::Critical => Transition {
+            level: cand,
+            kind: "degraded",
+            title: trf!("{name} crítico", "{name} critical", "{name} 严重"),
+            detail: reason,
+        },
         Level::Warning if prev == Level::Critical => Transition {
             level: cand,
             kind: "improved",
-            title: format!("{name} voltou, com atenção"),
-            detail: format!("{reason} (após {})", ago(lasted)),
+            title: trf!(
+                "{name} voltou, com atenção",
+                "{name} is back, with warnings",
+                "{name} 已恢复，但有警告"
+            ),
+            detail: trf!("{reason} (após {})", "{reason} (after {})", "{reason}（持续 {}）", ago(lasted)),
         },
-        Level::Warning => {
-            Transition {
-                level: cand, kind: "degraded", title: format!("{name} em atenção"), detail: reason
-            }
-        }
+        Level::Warning => Transition {
+            level: cand,
+            kind: "degraded",
+            title: trf!("{name} em atenção", "{name} in warning", "{name} 处于注意状态"),
+            detail: reason,
+        },
         _ => Transition {
             level: Level::Ok,
             kind: "recovered",
-            title: format!("{name} normalizou"),
-            detail: format!(
+            title: trf!("{name} normalizou", "{name} recovered", "{name} 已恢复"),
+            detail: trf!(
                 "{} após {}",
+                "{} after {}",
+                "{}（持续 {}）",
                 if o.detail.is_empty() { "respondendo".into() } else { o.detail.clone() },
                 ago(lasted)
             ),
@@ -249,7 +263,11 @@ impl Monitor {
                 v.reason = format!(
                     "{}: {}",
                     worst.name.split(" · ").last().unwrap_or(""),
-                    if worst.reason.is_empty() { "sem resposta" } else { &worst.reason }
+                    if worst.reason.is_empty() {
+                        tr!("sem resposta", "no answer", "无响应")
+                    } else {
+                        &worst.reason
+                    }
                 );
             }
         }
@@ -284,7 +302,7 @@ impl Monitor {
                         now(),
                         Level::Warning,
                         "alert_failed",
-                        "E-mail de alerta não enviado",
+                        tr!("E-mail de alerta não enviado", "Alert email not sent", "告警邮件未发送"),
                         &e,
                     );
                 }
@@ -306,7 +324,7 @@ impl Monitor {
                 now(),
                 Level::Warning,
                 "alert_failed",
-                "Webhook não respondeu",
+                tr!("Webhook não respondeu", "Webhook did not answer", "Webhook 无响应"),
                 &err,
             );
         }
@@ -320,15 +338,22 @@ impl Monitor {
         let events = self.store.events(None, None, 500);
         let events: Vec<_> = events.into_iter().filter(|e| e.ts >= day && e.target != "_monitor").collect();
         let bad = st.targets.iter().filter(|t| t.enabled && t.status >= Level::Warning).count();
-        let subject = format!(
+        let subject = trf!(
             "{} Relatório do Monitor {} — {} itens, {} com problema, {} eventos em 24 h",
+            "{} Monitor report {} — {} items, {} with problems, {} events in 24 h",
+            "{} 监控报告 {} — {} 项，{} 项有问题，24 小时内 {} 个事件",
             if bad > 0 { "🟡" } else { "🟢" },
             st.host,
             st.targets.len(),
             bad,
             events.len()
         );
-        let mut text = format!("Monitor do Comunic - Voip Tools em {}\nÚltimas 24 horas\n\n", st.host);
+        let mut text = trf!(
+            "Monitor do Comunic - Voip Tools em {}\nÚltimas 24 horas\n\n",
+            "Comunic - Voip Tools Monitor on {}\nLast 24 hours\n\n",
+            "Comunic - Voip Tools 监控（{}）\n最近 24 小时\n\n",
+            st.host
+        );
         let mut rows = String::new();
         for t in &st.targets {
             let up = t
@@ -338,7 +363,13 @@ impl Monitor {
                 .unwrap_or("—".into());
             let ms =
                 t.day.avg_ms.map(|m| format!("{} ms", comunic_core::net::br(m, 0))).unwrap_or("—".into());
-            text.push_str(&format!("• {} ({}) — disponibilidade {up}, média {ms}\n", t.name, t.address));
+            text.push_str(&trf!(
+                "• {} ({}) — disponibilidade {up}, média {ms}\n",
+                "• {} ({}) — availability {up}, average {ms}\n",
+                "• {}（{}）— 可用性 {up}，平均 {ms}\n",
+                t.name,
+                t.address
+            ));
             rows.push_str(&format!(
                 "<tr><td style=\"padding:7px 10px;border-bottom:1px solid #E3E8EF\"><span style=\"display:inline-block;width:9px;height:9px;border-radius:50%;background:{}\"></span> <b>{}</b><br><span style=\"color:#5B6B82;font-family:monospace\">{}</span></td>\
                  <td style=\"padding:7px 10px;border-bottom:1px solid #E3E8EF;text-align:right\">{up}</td><td style=\"padding:7px 10px;border-bottom:1px solid #E3E8EF;text-align:right\">{ms}</td></tr>",
@@ -349,7 +380,7 @@ impl Monitor {
         }
         let mut ev = String::new();
         if !events.is_empty() {
-            text.push_str("\nEventos:\n");
+            text.push_str(tr!("\nEventos:\n", "\nEvents:\n", "\n事件：\n"));
             for e in events.iter().take(50) {
                 let when = crate::alerts::fmt_time_tz(e.ts, tz);
                 text.push_str(&format!("  {when}  {} — {}\n", e.title, e.detail));
@@ -361,10 +392,27 @@ impl Monitor {
             }
         }
         let html = crate::alerts::wrap(
-            &format!("Relatório diário · {}", st.host),
+            &trf!("Relatório diário · {}", "Daily report · {}", "每日报告 · {}", st.host),
             &format!(
-                "<table style=\"border-collapse:collapse;width:100%;font-size:14px\"><tr style=\"color:#5B6B82;font-size:12px;text-align:left\"><th style=\"padding:6px 10px\">Item</th><th style=\"padding:6px 10px;text-align:right\">Disponibilidade 24 h</th><th style=\"padding:6px 10px;text-align:right\">Média</th></tr>{rows}</table>{}",
-                if ev.is_empty() { "<p style=\"color:#2BB673\">Nenhuma queda ou alerta nas últimas 24 horas.</p>".to_string() } else { format!("<h3 style=\"font-size:15px;margin:18px 0 6px\">Eventos</h3><ul style=\"padding-left:18px;font-size:14px\">{ev}</ul>") }
+                "<table style=\"border-collapse:collapse;width:100%;font-size:14px\"><tr style=\"color:#5B6B82;font-size:12px;text-align:left\"><th style=\"padding:6px 10px\">{}</th><th style=\"padding:6px 10px;text-align:right\">{}</th><th style=\"padding:6px 10px;text-align:right\">{}</th></tr>{rows}</table>{}",
+                tr!("Item", "Item", "项目"),
+                tr!("Disponibilidade 24 h", "24 h availability", "24 小时可用性"),
+                tr!("Média", "Average", "平均"),
+                if ev.is_empty() {
+                    format!(
+                        "<p style=\"color:#2BB673\">{}</p>",
+                        tr!(
+                            "Nenhuma queda ou alerta nas últimas 24 horas.",
+                            "No outages or alerts in the last 24 hours.",
+                            "最近 24 小时内没有中断或告警。"
+                        )
+                    )
+                } else {
+                    format!(
+                        "<h3 style=\"font-size:15px;margin:18px 0 6px\">{}</h3><ul style=\"padding-left:18px;font-size:14px\">{ev}</ul>",
+                        tr!("Eventos", "Events", "事件")
+                    )
+                }
             ),
         );
         (subject, text, html)
@@ -394,7 +442,7 @@ impl Monitor {
                 now(),
                 Level::Warning,
                 "alert_failed",
-                "Relatório diário não enviado",
+                tr!("Relatório diário não enviado", "Daily report not sent", "每日报告未发送"),
                 &err,
             );
         }
@@ -495,8 +543,8 @@ impl Monitor {
             events.push(Transition {
                 level: Level::Warning,
                 kind: "route_changed",
-                title: format!("{}: a rota mudou", t.name),
-                detail: format!("antes {from}; agora {to}"),
+                title: trf!("{}: a rota mudou", "{}: the route changed", "{}：路由已变化", t.name),
+                detail: trf!("antes {from}; agora {to}", "before {from}; now {to}", "之前 {from}；现在 {to}"),
             });
         }
         if let Some(from) = o.extra.get("ip_changed_from").and_then(|v| v.as_str()) {
@@ -504,9 +552,11 @@ impl Monitor {
             events.push(Transition {
                 level: Level::Warning,
                 kind: "ip_changed",
-                title: format!("{}: IP público mudou", t.name),
-                detail: format!(
-                    "de {from} para {to} (troca de IP, link de backup ou queda do link principal)"
+                title: trf!("{}: IP público mudou", "{}: public IP changed", "{}：公网 IP 已变化", t.name),
+                detail: trf!(
+                    "de {from} para {to} (troca de IP, link de backup ou queda do link principal)",
+                    "from {from} to {to} (IP change, backup link or main link down)",
+                    "从 {from} 变为 {to}（IP 更换、备用链路或主链路中断）"
                 ),
             });
         }

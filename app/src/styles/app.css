@@ -48,6 +48,8 @@ button, input, select { font: inherit; color: inherit; }
 .content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-21); padding: var(--space-21) var(--space-34) var(--space-55); }
 .topbar { display: flex; align-items: center; gap: var(--space-13); }
 .topbar__right { margin-left: auto; display: flex; align-items: center; gap: var(--space-13); }
+.lang-select { display: inline-flex; align-items: center; gap: var(--space-5); color: var(--text-2); }
+.lang-select select { min-width: 0; font-size: 13px; }
 .search { flex: 0 1 560px; display: flex; align-items: center; gap: var(--space-8); height: 44px; padding: 0 var(--space-8) 0 var(--space-13);
   border-radius: var(--radius-13); background: var(--surface-1); border: 1px solid var(--line); color: var(--text-2); }
 .search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); outline: none; }

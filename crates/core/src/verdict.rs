@@ -1,5 +1,6 @@
 //! Veredito: nível, título, explicação e ação recomendada de cada teste.
 
+use crate::tr;
 use serde::{Deserialize, Serialize};
 
 /// Nível de um resultado. A ordem importa: `Critical` é o pior.
@@ -18,10 +19,10 @@ impl Level {
     /// Texto exibido ao técnico.
     pub fn label(self) -> &'static str {
         match self {
-            Level::NoData => "Sem dados",
+            Level::NoData => tr!("Sem dados", "No data", "无数据"),
             Level::Ok => "OK",
-            Level::Warning => "Atenção",
-            Level::Critical => "Crítico",
+            Level::Warning => tr!("Atenção", "Warning", "注意"),
+            Level::Critical => tr!("Crítico", "Critical", "严重"),
         }
     }
 }

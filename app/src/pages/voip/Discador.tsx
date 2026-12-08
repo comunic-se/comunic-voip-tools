@@ -23,11 +23,11 @@ import {
 } from "lucide-react";
 import { br, errorText } from "../../lib/core";
 import {
-  accountStateLabel,
+  accountStateText,
   duration,
   notify,
   phone,
-  stateLabel,
+  stateText,
   usePhone,
   who,
   type AccountView,
@@ -38,6 +38,7 @@ import { Config } from "./discador/Config";
 import { Recentes } from "./discador/Recentes";
 import { Contatos } from "./discador/Contatos";
 import { LogSip } from "./discador/LogSip";
+import { t, useLang } from "../../i18n";
 
 const KEYS: [string, string][] = [
   ["1", ""], ["2", "ABC"], ["3", "DEF"],
@@ -111,12 +112,12 @@ export function Discador() {
   return (
     <div className="phone">
       <div className="phone__main">
-        <div className="phone-accounts" aria-label="Contas SIP">
+        <div className="phone-accounts" aria-label={t("Contas SIP")}>
           {st.accounts.map((a) => (
             <AccountChip key={a.id} a={a} onLog={() => setLog(a.id)} />
           ))}
           <button type="button" className="btn phone-accounts__cfg" onClick={() => setConfig("contas")}>
-            <Settings size={16} aria-hidden /> Contas e áudio
+            <Settings size={16} aria-hidden />{" "}{t("Contas e áudio")}
           </button>
         </div>
 
@@ -125,20 +126,19 @@ export function Discador() {
             <span className="phone-empty__icon" aria-hidden>
               <Phone size={26} />
             </span>
-            <h2 className="display-23">Cadastre um ramal para começar</h2>
+            <h2 className="display-23">{t("Cadastre um ramal para começar")}</h2>
             <p className="muted">
-              Informe o PABX, o ramal e a senha. Funciona com Yeastar, Asterisk, Issabel, 3CX e qualquer PABX SIP — por UDP, TCP ou TLS, com
-              áudio cifrado (SRTP).
+              {t("Informe o PABX, o ramal e a senha. Funciona com Yeastar, Asterisk, Issabel, 3CX e qualquer PABX SIP — por UDP, TCP ou TLS, com áudio cifrado (SRTP).")}
             </p>
             <button type="button" className="btn btn--primary" onClick={() => setConfig("nova")}>
-              Cadastrar conta
+              {t("Cadastrar conta")}
             </button>
           </section>
         ) : st.calls.length === 0 ? (
           <section className="panel phone-idle">
-            <p className="display-23">Nenhuma chamada agora</p>
+            <p className="display-23">{t("Nenhuma chamada agora")}</p>
             <p className="muted">
-              Digite um número ao lado ou escolha um contato. Chamadas recebidas tocam aqui e na bandeja, mesmo com a janela fechada.
+              {t("Digite um número ao lado ou escolha um contato. Chamadas recebidas tocam aqui e na bandeja, mesmo com a janela fechada.")}
             </p>
           </section>
         ) : (
@@ -161,12 +161,12 @@ export function Discador() {
       <aside className="phone__side">
         <Dialpad number={number} setNumber={setNumber} onDial={() => dial()} accounts={usable} account={acc ?? null} setAccount={setAccount} />
         <div className="panel phone-lists">
-          <div className="tabs" role="tablist" aria-label="Recentes e contatos">
+          <div className="tabs" role="tablist" aria-label={t("Recentes e contatos")}>
             <button type="button" role="tab" className="tabs__tab" aria-selected={side === "recentes"} onClick={() => setSide("recentes")}>
-              <History size={15} aria-hidden /> Recentes
+              <History size={15} aria-hidden />{" "}{t("Recentes")}
             </button>
             <button type="button" role="tab" className="tabs__tab" aria-selected={side === "contatos"} onClick={() => setSide("contatos")}>
-              <Users size={15} aria-hidden /> Contatos
+              <Users size={15} aria-hidden />{" "}{t("Contatos")}
             </button>
           </div>
           {side === "recentes" ? (
@@ -192,12 +192,12 @@ function AccountChip({ a, onLog }: { a: AccountView; onLog: () => void }) {
       <div className="acc-chip__text">
         <span className="strong">
           {a.label}
-          {a.is_default && <span className="badge badge--accent">padrão</span>}
-          {a.dnd && <span className="badge badge--warn">não perturbe</span>}
+          {a.is_default && <span className="badge badge--accent">{t("padrão")}</span>}
+          {a.dnd && <span className="badge badge--warn">{t("não perturbe")}</span>}
         </span>
         <span className="muted small acc-chip__detail">
-          {accountStateLabel[a.state]} · {a.address ?? a.transport}
-          {a.transport === "TLS" && a.tls_verified === false && " · certificado não confere"}
+          {accountStateText(a.state)} · {a.address ?? a.transport}
+          {a.transport === "TLS" && a.tls_verified === false && t(" · certificado não confere")}
           {a.state === "failed" && ` · ${a.detail}`}
         </span>
       </div>
@@ -205,28 +205,28 @@ function AccountChip({ a, onLog }: { a: AccountView; onLog: () => void }) {
         <button
           type="button"
           className="btn btn--sm btn--primary"
-          title={`O PABX não responde onde a conta aponta, mas respondeu SIP em ${a.suggestion.port}/${a.suggestion.transport.toUpperCase()}${a.suggestion.agent ? ` (${a.suggestion.agent})` : ""}`}
+          title={t("O PABX não responde onde a conta aponta, mas respondeu SIP em {port}/{v1}{v2}", { port: a.suggestion.port, v1: a.suggestion.transport.toUpperCase(), v2: a.suggestion.agent ? ` (${a.suggestion.agent})` : "" })}
           onClick={() =>
             phone
               .usePort(a.id, a.suggestion!)
-              .then(() => notify("info", `${a.label}: agora em ${a.suggestion!.port}/${a.suggestion!.transport.toUpperCase()}.`))
+              .then(() => notify("info", t("{label}: agora em {port}/{v2}.", { label: a.label, port: a.suggestion!.port, v2: a.suggestion!.transport.toUpperCase() })))
               .catch((e) => notify("error", errorText(e)))
           }
         >
-          Usar porta {a.suggestion.port}/{a.suggestion.transport.toUpperCase()}
+          {t("Usar porta {port}/{v3}", { port: a.suggestion.port, v3: a.suggestion.transport.toUpperCase() })}
         </button>
       )}
       {a.mwi_new > 0 && (
-        <span className="acc-chip__mwi" title={`${a.mwi_new} recado(s) novo(s) na caixa postal`}>
+        <span className="acc-chip__mwi" title={t("{mwi_new} recado(s) novo(s) na caixa postal", { mwi_new: a.mwi_new })}>
           <Voicemail size={14} aria-hidden /> {a.mwi_new}
         </span>
       )}
       {a.state !== "disabled" && (
         <>
-          <button type="button" className="icon-btn" onClick={onLog} aria-label={`Log SIP de ${a.label}`} title="Log SIP (troca de mensagens)">
+          <button type="button" className="icon-btn" onClick={onLog} aria-label={t("Log SIP de {label}", { label: a.label })} title={t("Log SIP (troca de mensagens)")}>
             <ScrollText size={15} aria-hidden />
           </button>
-          <button type="button" className="icon-btn" onClick={() => run(phone.reregister(a.id))} aria-label={`Registrar ${a.label} de novo`} title="Registrar de novo">
+          <button type="button" className="icon-btn" onClick={() => run(phone.reregister(a.id))} aria-label={t("Registrar {label} de novo", { label: a.label })} title={t("Registrar de novo")}>
             <RefreshCw size={15} aria-hidden />
           </button>
         </>
@@ -250,7 +250,7 @@ function Dialpad(props: {
   };
   const vm = props.account?.voicemail;
   return (
-    <section className="panel dialpad" aria-label="Teclado do discador">
+    <section className="panel dialpad" aria-label={t("Teclado do discador")}>
       <form
         className="dialpad__display"
         onSubmit={(e) => {
@@ -263,13 +263,13 @@ function Dialpad(props: {
           className="dialpad__input mono"
           value={props.number}
           onChange={(e) => props.setNumber(e.target.value.replace(/[^\d*#+a-zA-Z@.:_-]/g, ""))}
-          placeholder="Número ou ramal"
-          aria-label="Número"
+          placeholder={t("Número ou ramal")}
+          aria-label={t("Número")}
           inputMode="tel"
           autoComplete="off"
         />
         {props.number && (
-          <button type="button" className="icon-btn" onClick={() => props.setNumber(props.number.slice(0, -1))} aria-label="Apagar">
+          <button type="button" className="icon-btn" onClick={() => props.setNumber(props.number.slice(0, -1))} aria-label={t("Apagar")}>
             <Delete size={17} aria-hidden />
           </button>
         )}
@@ -284,7 +284,7 @@ function Dialpad(props: {
       </div>
       <div className="dialpad__foot">
         {props.accounts.length > 1 ? (
-          <select className="input input--sm" value={props.account?.id ?? ""} onChange={(e) => props.setAccount(e.target.value)} aria-label="Ligar pela conta">
+          <select className="input input--sm" value={props.account?.id ?? ""} onChange={(e) => props.setAccount(e.target.value)} aria-label={t("Ligar pela conta")}>
             {props.accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.label}
@@ -292,10 +292,10 @@ function Dialpad(props: {
             ))}
           </select>
         ) : (
-          <span className="muted small dialpad__acc">{props.account ? props.account.label : "Sem conta"}</span>
+          <span className="muted small dialpad__acc">{props.account ? props.account.label : t("Sem conta")}</span>
         )}
         {vm && (
-          <button type="button" className="icon-btn" title={`Caixa postal (${vm})`} aria-label="Caixa postal" onClick={() => run(phone.dial(vm, props.account?.id))}>
+          <button type="button" className="icon-btn" title={t("Caixa postal ({vm})", { vm })} aria-label={t("Caixa postal")} onClick={() => run(phone.dial(vm, props.account?.id))}>
             <Voicemail size={16} aria-hidden />
           </button>
         )}
@@ -304,8 +304,8 @@ function Dialpad(props: {
           className="call-btn call-btn--go"
           onClick={props.onDial}
           disabled={!props.account}
-          aria-label={props.number ? `Ligar para ${props.number}` : "Rediscar"}
-          title={props.number ? "Ligar" : "Rediscar o último número"}
+          aria-label={props.number ? t("Ligar para {number}", { number: props.number }) : t("Rediscar")}
+          title={props.number ? t("Ligar") : t("Rediscar o último número")}
         >
           <Phone size={22} aria-hidden />
         </button>
@@ -321,31 +321,31 @@ function mosLevel(m: number | null | undefined) {
 
 function Quality({ s }: { s: MediaStats }) {
   return (
-    <div className="quality" aria-label="Qualidade da chamada">
-      <span className={`quality__mos quality__mos--${mosLevel(s.mos)}`} title="MOS: nota de 1 a 4,5 da qualidade de voz, calculada do jitter, da perda e do atraso reais">
+    <div className="quality" aria-label={t("Qualidade da chamada")}>
+      <span className={`quality__mos quality__mos--${mosLevel(s.mos)}`} title={t("MOS: nota de 1 a 4,5 da qualidade de voz, calculada do jitter, da perda e do atraso reais")}>
         MOS {s.mos != null ? br(s.mos, 1) : "—"}
         {s.mos_label && <small>{s.mos_label}</small>}
       </span>
-      <span title="Variação do atraso dos pacotes que chegam">
+      <span title={t("Variação do atraso dos pacotes que chegam")}>
         jitter <b>{br(s.rx_jitter_ms, 1)} ms</b>
       </span>
-      <span title="Pacotes perdidos no áudio que chega (último segundo)" className={s.rx_loss_pct > 1 ? "quality__bad" : ""}>
-        perda ↓ <b>{br(s.rx_loss_pct, 1)}%</b>
+      <span title={t("Pacotes perdidos no áudio que chega (último segundo)")} className={s.rx_loss_pct > 1 ? "quality__bad" : ""}>
+        {t("perda ↓")}{" "}<b>{br(s.rx_loss_pct, 1)}%</b>
       </span>
       {s.remote_loss_pct != null && (
-        <span title="Perda que o outro lado vê no áudio que enviamos (RTCP)" className={s.remote_loss_pct > 1 ? "quality__bad" : ""}>
-          perda ↑ <b>{br(s.remote_loss_pct, 1)}%</b>
+        <span title={t("Perda que o outro lado vê no áudio que enviamos (RTCP)")} className={s.remote_loss_pct > 1 ? "quality__bad" : ""}>
+          {t("perda ↑")}{" "}<b>{br(s.remote_loss_pct, 1)}%</b>
         </span>
       )}
       {s.rtt_ms != null && (
-        <span title="Ida e volta medida pelo RTCP">
+        <span title={t("Ida e volta medida pelo RTCP")}>
           RTT <b>{br(s.rtt_ms, 0)} ms</b>
         </span>
       )}
-      <span title="Áudio guardado para absorver o jitter">
+      <span title={t("Áudio guardado para absorver o jitter")}>
         buffer <b>{s.buffer_ms} ms</b>
       </span>
-      <span className="mono muted small quality__addr" title="Endereço de mídia do outro lado">
+      <span className="mono muted small quality__addr" title={t("Endereço de mídia do outro lado")}>
         {s.remote}
       </span>
     </div>
@@ -369,13 +369,14 @@ function CallCard(props: {
   const elapsed = c.connected ? (now - c.connected) / 1000 : (now - c.started) / 1000;
   const consultCall = props.others.find((o) => o.id === props.consultId);
   const confPartners = props.others.filter((o) => o.state === "connected" && !o.conference);
+  const lang = useLang();
   const st = useMemo(() => {
-    if (c.state === "ended") return c.reason ?? "Encerrada";
+    if (c.state === "ended") return c.reason ?? t("Encerrada");
     if (c.transfer) return c.transfer;
-    if (connected && c.held) return "Em espera";
-    if (connected && c.remote_held) return "O outro lado colocou você em espera";
-    return stateLabel[c.state];
-  }, [c, connected]);
+    if (connected && c.held) return t("Em espera");
+    if (connected && c.remote_held) return t("O outro lado colocou você em espera");
+    return stateText(c.state);
+  }, [c, connected, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sendDigit = (k: string) => {
     setDigits((d) => (d + k).slice(-24));
@@ -395,7 +396,7 @@ function CallCard(props: {
 
   const cls = ["call", `call--${c.state}`, c.held ? "call--held" : "", c.conference ? "call--conf" : ""].filter(Boolean).join(" ");
   return (
-    <article className={cls} aria-label={`Chamada com ${who(c)}`}>
+    <article className={cls} aria-label={t("Chamada com {c}", { c: who(c) })}>
       <header className="call__head">
         <span className="call__avatar" aria-hidden>
           {c.outgoing ? <PhoneOutgoing size={18} /> : <PhoneIncoming size={18} />}
@@ -420,20 +421,19 @@ function CallCard(props: {
               <Lock size={11} aria-hidden /> SRTP{c.tls ? " + TLS" : ""}
             </span>
           )}
-          {c.conference && <span className="chip chip--accent">Conferência</span>}
-          {c.muted && <span className="chip chip--warn">Microfone mudo</span>}
+          {c.conference && <span className="chip chip--accent">{t("Conferência")}</span>}
+          {c.muted && <span className="chip chip--warn">{t("Microfone mudo")}</span>}
         </div>
       )}
 
       {connected && stats && <Quality s={stats} />}
       {connected && stats?.no_rtp_s != null && !c.held && !c.remote_held && (
         <p className="call__alert">
-          Nenhum áudio chegando há {stats.no_rtp_s} s. Causa comum: NAT/firewall bloqueando o RTP ou SIP ALG no roteador. Rode o teste de SIP
-          ALG (menu Testes) e confira se a faixa de portas RTP está liberada.
-        </p>
+        {t("Nenhum áudio chegando há {no_rtp_s} s. Causa comum: NAT/firewall bloqueando o RTP ou SIP ALG no roteador. Rode o teste de SIP ALG (menu Testes) e confira se a faixa de portas RTP está liberada.", { no_rtp_s: stats.no_rtp_s })}
+      </p>
       )}
       {connected && stats && stats.srtp_fail > 0 && (
-        <p className="call__alert">{stats.srtp_fail} pacotes SRTP rejeitados (chave não confere). Confira o SRTP da conta no PABX.</p>
+        <p className="call__alert">{t("{srtp_fail} pacotes SRTP rejeitados (chave não confere). Confira o SRTP da conta no PABX.", { srtp_fail: stats.srtp_fail })}</p>
       )}
 
       {c.state !== "ended" && (
@@ -441,35 +441,35 @@ function CallCard(props: {
           {c.state === "incoming" ? (
             <>
               <button type="button" className="call-btn call-btn--go call-btn--wide" onClick={() => run(phone.answer(c.id))}>
-                <Phone size={18} aria-hidden /> Atender
+                <Phone size={18} aria-hidden />{" "}{t("Atender")}
               </button>
               <button type="button" className="btn" onClick={() => run(phone.reject(c.id, true))}>
-                Recusar
+                {t("Recusar")}
               </button>
             </>
           ) : (
             <>
               {connected && (
                 <>
-                  <ActionBtn on={c.muted} onClick={() => run(phone.mute(c.id, !c.muted))} icon={c.muted ? <MicOff size={17} /> : <Mic size={17} />} label={c.muted ? "Ativar mic." : "Mudo"} />
-                  <ActionBtn on={c.held} onClick={() => run(phone.hold(c.id, !c.held))} icon={c.held ? <Play size={17} /> : <Pause size={17} />} label={c.held ? "Retomar" : "Espera"} />
-                  <ActionBtn on={panel === "teclado"} onClick={() => setPanel(panel === "teclado" ? null : "teclado")} icon={<Grid3x3 size={17} />} label="Teclado" />
-                  <ActionBtn on={panel === "transferir"} onClick={() => setPanel(panel === "transferir" ? null : "transferir")} icon={<ArrowRightLeft size={17} />} label="Transferir" />
+                  <ActionBtn on={c.muted} onClick={() => run(phone.mute(c.id, !c.muted))} icon={c.muted ? <MicOff size={17} /> : <Mic size={17} />} label={c.muted ? t("Ativar mic.") : t("Mudo")} />
+                  <ActionBtn on={c.held} onClick={() => run(phone.hold(c.id, !c.held))} icon={c.held ? <Play size={17} /> : <Pause size={17} />} label={c.held ? t("Retomar") : t("Espera")} />
+                  <ActionBtn on={panel === "teclado"} onClick={() => setPanel(panel === "teclado" ? null : "teclado")} icon={<Grid3x3 size={17} />} label={t("Teclado")} />
+                  <ActionBtn on={panel === "transferir"} onClick={() => setPanel(panel === "transferir" ? null : "transferir")} icon={<ArrowRightLeft size={17} />} label={t("Transferir")} />
                   {c.conference ? (
-                    <ActionBtn onClick={() => run(phone.split(c.id))} icon={<Split size={17} />} label="Separar" />
+                    <ActionBtn onClick={() => run(phone.split(c.id))} icon={<Split size={17} />} label={t("Separar")} />
                   ) : (
                     confPartners.length > 0 && (
                       <ActionBtn
                         onClick={() => run(phone.conference([c.id, ...confPartners.map((o) => o.id)].slice(0, 3)))}
                         icon={<Merge size={17} />}
-                        label="Conferência"
-                        title={`Juntar com ${confPartners.map(who).join(" e ")}`}
+                        label={t("Conferência")}
+                        title={t("Juntar com {v0}", { v0: confPartners.map(who).join(" e ") })}
                       />
                     )
                   )}
                 </>
               )}
-              <button type="button" className="call-btn call-btn--end" onClick={() => run(phone.hangup(c.id))} aria-label="Desligar" title="Desligar">
+              <button type="button" className="call-btn call-btn--end" onClick={() => run(phone.hangup(c.id))} aria-label={t("Desligar")} title={t("Desligar")}>
                 <PhoneOff size={19} aria-hidden />
               </button>
             </>
@@ -480,10 +480,10 @@ function CallCard(props: {
       {consultCall && connected && (
         <div className="call__consult">
           <span>
-            Consulta com <b>{who(consultCall)}</b> — {consultCall.state === "connected" ? "atendeu" : stateLabel[consultCall.state].toLowerCase()}
+            {t("Consulta com")} <b>{who(consultCall)}</b> — {consultCall.state === "connected" ? t("atendeu") : stateText(consultCall.state).toLowerCase()}
           </span>
           <button type="button" className="btn btn--primary" disabled={consultCall.state !== "connected"} onClick={() => run(phone.attended(c.id, consultCall.id))}>
-            Concluir transferência
+            {t("Concluir transferência")}
           </button>
           <button
             type="button"
@@ -493,15 +493,15 @@ function CallCard(props: {
               run(phone.hold(c.id, false));
             }}
           >
-            Cancelar consulta
+            {t("Cancelar consulta")}
           </button>
         </div>
       )}
-      {props.consultOf && c.state !== "ended" && <p className="muted small">Consulta para transferência — conclua no cartão da chamada original.</p>}
+      {props.consultOf && c.state !== "ended" && <p className="muted small">{t("Consulta para transferência — conclua no cartão da chamada original.")}</p>}
 
       {panel === "teclado" && connected && (
         <div className="call__dtmf">
-          <span className="mono call__digits">{digits || "Os tons enviados aparecem aqui (também pelo teclado do computador)"}</span>
+          <span className="mono call__digits">{digits || t("Os tons enviados aparecem aqui (também pelo teclado do computador)")}</span>
           <div className="keypad keypad--sm">
             {KEYS.map(([k]) => (
               <button key={k} type="button" className="keypad__key" onClick={() => sendDigit(k)}>
@@ -524,30 +524,30 @@ function CallCard(props: {
             className="input input--sm mono"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
-            placeholder="Ramal ou número de destino"
-            aria-label="Destino da transferência"
+            placeholder={t("Ramal ou número de destino")}
+            aria-label={t("Destino da transferência")}
             autoFocus
           />
-          <button type="submit" className="btn" disabled={!target.trim()} title="Transfere na hora, sem falar com o destino">
-            Transferir agora
+          <button type="submit" className="btn" disabled={!target.trim()} title={t("Transfere na hora, sem falar com o destino")}>
+            {t("Transferir agora")}
           </button>
           <button
             type="button"
             className="btn btn--primary"
             disabled={!target.trim()}
-            title="Coloca esta chamada em espera e liga para o destino; depois você conclui"
+            title={t("Coloca esta chamada em espera e liga para o destino; depois você conclui")}
             onClick={() => {
               props.onConsult(target.trim());
               setPanel(null);
             }}
           >
-            Falar antes (assistida)
+            {t("Falar antes (assistida)")}
           </button>
           {props.others
             .filter((o) => o.state === "connected")
             .map((o) => (
               <button key={o.id} type="button" className="btn" onClick={() => run(phone.attended(c.id, o.id)).then(() => setPanel(null))}>
-                Ligar com {who(o)}
+                {t("Ligar com")}{" "}{who(o)}
               </button>
             ))}
         </form>

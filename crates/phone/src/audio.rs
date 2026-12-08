@@ -4,6 +4,7 @@
 //! O dispositivo só fica aberto enquanto há chamada ou toque — o Windows mostra o microfone em
 //! uso apenas durante a ligação.
 
+use comunic_core::{tr, trf};
 use std::collections::VecDeque;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -100,10 +101,19 @@ fn open_streams(
     shared: Arc<Mutex<Shared>>,
 ) -> Result<(cpal::Stream, cpal::Stream), String> {
     let host = cpal::default_host();
-    let indev = pick(&host, input.as_deref(), true).ok_or("nenhum microfone encontrado")?;
-    let outdev = pick(&host, output.as_deref(), false).ok_or("nenhum fone/alto-falante encontrado")?;
-    let icfg = indev.default_input_config().map_err(|e| format!("microfone: {e}"))?;
-    let ocfg = outdev.default_output_config().map_err(|e| format!("fone: {e}"))?;
+    let indev = pick(&host, input.as_deref(), true).ok_or(tr!(
+        "nenhum microfone encontrado",
+        "no microphone found",
+        "未找到麦克风"
+    ))?;
+    let outdev = pick(&host, output.as_deref(), false).ok_or(tr!(
+        "nenhum fone/alto-falante encontrado",
+        "no headset/speaker found",
+        "未找到耳机/扬声器"
+    ))?;
+    let icfg =
+        indev.default_input_config().map_err(|e| trf!("microfone: {e}", "microphone: {e}", "麦克风：{e}"))?;
+    let ocfg = outdev.default_output_config().map_err(|e| trf!("fone: {e}", "headset: {e}", "耳机：{e}"))?;
     let err = |e: cpal::StreamError| log::warn!("áudio: {e}");
 
     // microfone → 16 kHz mono
@@ -142,9 +152,21 @@ fn open_streams(
             err,
             None,
         ),
-        f => return Err(format!("formato do microfone não suportado: {f:?}")),
+        f => {
+            return Err(trf!(
+                "formato do microfone não suportado: {f:?}",
+                "microphone format not supported: {f:?}",
+                "不支持的麦克风格式：{f:?}"
+            ))
+        }
     }
-    .map_err(|e| format!("não foi possível abrir o microfone: {e}"))?;
+    .map_err(|e| {
+        trf!(
+            "não foi possível abrir o microfone: {e}",
+            "could not open the microphone: {e}",
+            "无法打开麦克风：{e}"
+        )
+    })?;
 
     // 16 kHz mono → fone
     let och = ocfg.channels() as usize;
@@ -192,11 +214,19 @@ fn open_streams(
         cpal::SampleFormat::F32 => out_stream!(f32, |x: f32| x),
         cpal::SampleFormat::I16 => out_stream!(i16, |x: f32| (x * 32767.0) as i16),
         cpal::SampleFormat::U16 => out_stream!(u16, |x: f32| ((x + 1.0) * 32767.5) as u16),
-        f => return Err(format!("formato do fone não suportado: {f:?}")),
+        f => {
+            return Err(trf!(
+                "formato do fone não suportado: {f:?}",
+                "headset format not supported: {f:?}",
+                "不支持的耳机格式：{f:?}"
+            ))
+        }
     }
-    .map_err(|e| format!("não foi possível abrir o fone: {e}"))?;
-    istream.play().map_err(|e| format!("microfone: {e}"))?;
-    ostream.play().map_err(|e| format!("fone: {e}"))?;
+    .map_err(|e| {
+        trf!("não foi possível abrir o fone: {e}", "could not open the headset: {e}", "无法打开耳机：{e}")
+    })?;
+    istream.play().map_err(|e| trf!("microfone: {e}", "microphone: {e}", "麦克风：{e}"))?;
+    ostream.play().map_err(|e| trf!("fone: {e}", "headset: {e}", "耳机：{e}"))?;
     Ok((istream, ostream))
 }
 
@@ -235,7 +265,12 @@ impl AudioIo for DeviceAudio {
                 Ok(())
             }
             Ok(Err(e)) => Err(e),
-            Err(_) => Err("o dispositivo de áudio não respondeu".into()),
+            Err(_) => Err(tr!(
+                "o dispositivo de áudio não respondeu",
+                "the audio device did not respond",
+                "音频设备无响应"
+            )
+            .into()),
         }
     }
 

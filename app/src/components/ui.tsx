@@ -1,7 +1,8 @@
 // Peças visuais compartilhadas do Sinal.
 import type { ReactNode } from "react";
 import { AlertTriangle, Check, CircleDashed, Loader2, OctagonAlert } from "lucide-react";
-import { levelLabel, levelRank, type Finding, type Level } from "../lib/core";
+import { levelText, levelRank, type Finding, type Level } from "../lib/core";
+import { t } from "../i18n";
 
 export function Section(props: { id: string; title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -30,7 +31,7 @@ export function Pill({ level, children }: { level: Level; children?: ReactNode }
   return (
     <span className={`pill pill--${level}`}>
       <LevelIcon level={level} size={12} />
-      {children ?? levelLabel[level]}
+      {children ?? levelText(level)}
     </span>
   );
 }
@@ -50,7 +51,7 @@ export function Tile(props: {
       <span className="tile__label">{props.label}</span>
       {props.loading ? (
         <span className="tile__value tile__value--loading">
-          <Loader2 size={16} className="spin" aria-hidden /> Verificando…
+          <Loader2 size={16} className="spin" aria-hidden />{" "}{t("Verificando…")}
         </span>
       ) : (
         <span className={`tile__value${props.mono ? " mono" : ""}`}>{props.value ?? "—"}</span>
@@ -104,7 +105,7 @@ export function LiveChart({ values, height = 120, warn = 150, crit = 250, floor 
     d += `${d && pts[i - 1] != null ? "L" : "M"}${(i * step).toFixed(1)} ${y(v).toFixed(1)} `;
   });
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none" role="img" aria-label="Latência ao vivo">
+    <svg className="chart" viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none" role="img" aria-label={t("Latência ao vivo")}>
       {warn < max && <path d={`M0 ${y(warn)}H${W}`} className="chart__warn" />}
       {crit < max && <path d={`M0 ${y(crit)}H${W}`} className="chart__crit" />}
       <path d={d} className="chart__line" />

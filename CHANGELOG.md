@@ -1,5 +1,14 @@
 # Novidades
 
+## 1.2.0 — 08/12/2026
+
+### Idiomas: português, inglês e chinês
+- **Instalador (.exe):** ao abrir, pergunta o idioma — **English**, **Português (Brasil)** ou **中文 (简体)** — e o app já abre nele.
+- **No app:** seletor de idioma na barra superior, ao lado do tema; troca na hora, sem reiniciar.
+- Tudo traduzido: telas, diagnósticos e recomendações dos testes, mensagens do discador, menu da bandeja, notificações e e-mails/webhooks do Monitor (assunto, texto e relatório diário).
+- Números e datas seguem o idioma (3,9 em português · 3.9 em inglês e chinês).
+- Instalação pelo MSI (GPO): o app começa no idioma do Windows (inglês quando não é português nem chinês) e dá para trocar no seletor.
+
 ## 1.1.0 — 07/12/2026
 
 ### Servidor Comunic: testes de verdade até a internet
