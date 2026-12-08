@@ -741,7 +741,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-app"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "comunic-core",
  "comunic-monitor",
@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "clap",
  "comunic-core",
@@ -769,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.22.1",
  "comunic-probe",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-monitor"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "comunic-core",
  "lettre",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-phone"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "comunic-probe"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.22.1",
  "libc",

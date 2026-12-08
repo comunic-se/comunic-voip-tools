@@ -1,6 +1,6 @@
 # Novidades
 
-## Próxima versão
+## 1.2.0 — 08/12/2026
 
 ### Idiomas: português, inglês e chinês
 - **Instalador (.exe):** ao abrir, pergunta o idioma — **English**, **Português (Brasil)** ou **中文 (简体)** — e o app já abre nele.
